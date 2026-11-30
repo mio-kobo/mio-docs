@@ -1,0 +1,156 @@
+---
+title: Mio 异步 TCP 与 Reactor 入门
+description: 理解阻塞与非阻塞 TCP 的区别、epoll/kqueue 就绪通知模型，以及 kiso/reactor 与 kiso/net/tcp_async 的基本用法。
+---
+
+> **版本说明：** 本教程基于 Mio V2.2（`Mio-2.2.0`，`86d3e4a`）的 `kiso/reactor` 与 `kiso/net/tcp_async`。`kiso/net/tcp_async` 覆盖全六平台；`kiso/reactor` 覆盖 Linux（`epoll`）与 macOS（`kqueue`），Windows 当前不支持。
+
+## 1. 学习目标
+
+- 区分阻塞式 TCP（`kiso/net/tcp`）与非阻塞式 TCP（`kiso/net/tcp_async`）。
+- 理解 `kiso/reactor` 的本质：**操作系统就绪事件通知封装**，而不是会自动创建线程池或调度协程的异步 Runtime。
+- 掌握 `reactor.open`、`submit`、`poll`、`cancel`、`close` 与 `tcp_async.connect` / `finish_connect` / `read` / `write` 的基本流程。
+
+## 2. 前置知识
+
+- [基础 TCP 参考](/docs/v2.2/kiso/net-tcp)
+- [V2.2 能力矩阵](/docs/v2.2/development#六平台统一能力矩阵)
+
+## 3. 原理介绍
+
+在阻塞 TCP 中，调用 `tcp.accept` 或 `tcp.read` 时，当前 OS 线程会一直挂起直到连接或数据到达，单线程一次只能服务一个连接。
+
+Mio V2.2 采用**非阻塞 I/O + 就绪态 Reactor（水平触发）**：
+
+- **非阻塞套接字（`kiso/net/tcp_async`）**：所有操作立即返回。如果内核暂时没有数据可读或发送缓冲区已满，返回 `pending == hai`，绝不阻塞线程。
+- **Reactor（`kiso/reactor`）**：单线程向内核批量询问“哪些套接字已经可读或可写”：
+  - **Linux（`linux-amd64`、`linux-arm64`）**：使用 `epoll_create1` / `epoll_ctl` / `epoll_wait` + `eventfd` 实现。
+  - **macOS（`darwin-arm64`、`darwin-amd64`）**：使用 `kqueue` + `EVFILT_USER` 实现。
+  - **水平触发**：只要套接字缓冲区仍可读/可写，下一次 `poll` 仍会报告就绪，直到调用方读写到 `pending == hai`。
+
+```mermaid
+flowchart TD
+    O["reactor.open()"] --> S["reactor.submit(r, handle, interest)"]
+    S --> P["reactor.poll(r, timeout_ms, max)"]
+    P -->|"events 非空"| H["调用 tcp_async.accept/read/write/finish_connect"]
+    H -->|"需要调整关注事件"| U["reactor.update(r, op, handle, new_interest)"]
+    H -->|"连接结束"| C["reactor.cancel(r, op, handle) + tcp_async.close(conn)"]
+    U --> P
+    C --> P
+    P -->|"结束服务"| CL["reactor.close(r)"]
+```
+
+## 4. API 介绍
+
+| 模块与接口 | 核心签名/行为 | 说明 |
+| --- | --- | --- |
+| `reactor.open()` | `-> OpenResult { reactor: Reactor?; error: ReactorError?; }` | Windows 返回 `ReactorError.Unsupported()` |
+| `reactor.submit(r, h, interest)` | `interest`: `readable(1)`、`writable(2)`、`readable + writable(3)` | 每个套接字在同一 Reactor 上仅允许一个活跃订阅 |
+| `reactor.poll(r, timeout_ms, max)` | `timeout_ms`: `-1` 无限等待、`0` 不阻塞；`max`: `1..64` | 返回 `PollResult { events, woken, stale, error }` |
+| `reactor.cancel(r, op, h)` / `close(r)` | `-> UnitResult` | 释放槽位并递增代际，防止旧内核事件误投递 |
+| `tcp_async.connect(addr)` | `-> ConnectResult { connection, pending, error }` | 若 `pending == hai`，须在可写就绪后调用 `finish_connect` |
+| `tcp_async.finish_connect(conn)` | `-> UnitResult { pending, error }` | 查询非阻塞握手是否完成；失败时自动释放句柄 |
+| `tcp_async.read` / `write` | `-> ReadResult` / `WriteResult` | 精确返回实际传输字节数 `count`，允许**部分读写** |
+
+## 5. 第一个示例：打开 Reactor 并轮询监听句柄
+
+对应 `examples/learn/async-tcp/05_reactor_basics.mio`：
+
+```mio title="05_reactor_basics.mio" no-run
+yobu "kiso/net/tcp";
+yobu "kiso/net/tcp_async";
+yobu "kiso/reactor";
+
+waza main() -> int64 {
+    kaku opened = reactor.open();
+    kaku r = opened.reactor;
+    moshi (r == mu) {
+        chant("reactor.open failed or unsupported");
+        kaesu 1;
+    }
+
+    kaku addr = tcp.ipv4(uint8(127), uint8(0), uint8(0), uint8(1), 18081);
+    kaku listened = tcp_async.listen(addr, 16);
+    kaku listener = listened.listener;
+    moshi (listener == mu) {
+        reactor.close(r);
+        chant("listen failed");
+        kaesu 1;
+    }
+
+    kaku sub = reactor.submit(r, listener.handle, reactor.readable);
+    kaku op = sub.operation;
+    moshi (op == mu) {
+        tcp_async.close_listener(listener);
+        reactor.close(r);
+        kaesu 1;
+    }
+
+    // 等待最多 50ms；若无连接就绪，events 长度为 0
+    kaku pol = reactor.poll(r, 50, 16);
+    moshi (pol.error == mu) {
+        chant(len(pol.events));
+        chant(pol.stale);
+    }
+
+    reactor.cancel(r, op, listener.handle);
+    tcp_async.close_listener(listener);
+    reactor.close(r);
+    kaesu 0;
+}
+
+main();
+```
+
+## 6. 完整实战案例：非阻塞连接与部分读写概念
+
+在真实网络编程中，**永远不能假设 `connect` 一次立即完成，也不能假设 `write`/`read` 一次处理完所有字节**：
+
+- **非阻塞连接完成**：`tcp_async.connect` 返回 `pending == hai` 时，必须向 Reactor 注册 `reactor.writable`，并在可写事件触发后调用 `tcp_async.finish_connect(conn)`。
+- **部分写入**：`tcp_async.write(conn, buf, off, remaining)` 可能只写入部分字节（`0 < wr.count < remaining`），也可能因为内核发送缓冲满返回 `wr.pending == hai`；调用方必须维护 `off = off + wr.count` 并在下一轮可写事件中续写。
+- **部分读取**：`tcp_async.read` 每次返回当前内核缓冲区已有字节；收到 `rd.eof == hai` 表示对端已关闭写端。
+
+这两部分的完整可运行源码将在第 06、07 篇实战教程中展开。
+
+## 7. 逐段代码解释
+
+1. **`reactor.open()`**：在 Linux 上创建 `epoll` 实例与 `eventfd`，在 macOS 上创建 `kqueue` 与 `EVFILT_USER`。
+2. **`reactor.submit(r, listener.handle, reactor.readable)`**：将监听句柄注册为关注可读事件（新连接到来时监听套接字变为可读）。
+3. **`reactor.poll(r, 50, 16)`**：最多阻塞 50 毫秒；`pol.stale` 记录本次被自动丢弃的过期内核事件数量。
+4. **资源清理顺序**：先 `reactor.cancel`，再 `tcp_async.close_listener`，最后 `reactor.close`。
+
+## 8. 运行方法
+
+```sh
+# 需使用 Mio-2.2.0 原生 CLI 在 Linux 或 macOS 上运行
+mio check examples/learn/async-tcp/05_reactor_basics.mio
+mio run examples/learn/async-tcp/05_reactor_basics.mio
+```
+
+## 9. 预期输出
+
+- **静态检查**：`05_reactor_basics.mio` 已在 `Mio 2.2.0-dev`（`86d3e4a`）通过 `mio check`。
+- **原生运行**：`NOT_RUN`（需原生 CLI 在 Linux/macOS 运行，50ms 内无连接时预期输出 `0`、`0`、`0`）。
+
+## 10. 错误处理
+
+- Windows 调用 `reactor.open()` 会返回 `ReactorError.Unsupported()`。
+- 对同一套接字重复调用 `reactor.submit` 会失败并保留原有订阅；修改关注掩码应使用 `reactor.update`。
+
+## 11. 平台支持说明
+
+- `kiso/net/tcp_async`：**全六平台**可用（`linux-amd64`、`linux-arm64`、`darwin-arm64`、`darwin-amd64`、`windows-amd64`、`windows-arm64`）。
+- `kiso/reactor`：**Linux 与 macOS（共四个目标）**可用；Windows 当前不支持。
+
+## 12. 常见问题
+
+- **Mio 的 `reactor` 会自己开后台线程跑回调吗？** 不会。`kiso/reactor` 是单线程显式事件循环原语，一切 I/O 都由你的循环主动调用 `poll` 驱动。
+
+## 13. 练习题
+
+1. 将 `05_reactor_basics.mio` 中的 `timeout_ms` 改为 `0` 和 `200`，体会非阻塞轮询与阻塞等待的时间差异。
+2. 尝试对同一个 `listener.handle` 连续调用两次 `reactor.submit`，打印第二次的 `sub.error` 进行验证。
+
+## 14. 下一篇教程
+
+- [实战：使用 Mio 编写异步 TCP Echo Server](/docs/v2.2/learn/async-tcp-server)

@@ -1,0 +1,85 @@
+yobu "kiso/array";
+yobu "kiso/net/tcp";
+yobu "kiso/net/tcp_async";
+yobu "kiso/reactor";
+yobu "kiso/string";
+
+waza main() -> int64 {
+    kaku opened = reactor.open();
+    kaku r = opened.reactor;
+    moshi (r == mu) { kaesu 1; }
+
+    kaku addr = tcp.ipv4(uint8(127), uint8(0), uint8(0), uint8(1), 18082);
+    kaku conn_res = tcp_async.connect(addr);
+    kaku conn = conn_res.connection;
+    moshi (conn == mu) {
+        reactor.close(r);
+        chant("connect failed immediately");
+        kaesu 1;
+    }
+
+    kaku connected = !conn_res.pending;
+    kaku sub = reactor.submit(r, conn.handle, reactor.writable);
+    kaku op = sub.operation;
+    moshi (op == mu) {
+        tcp_async.close(conn);
+        reactor.close(r);
+        kaesu 1;
+    }
+
+    // 1. 等待非阻塞 connect 完成
+    aida (!connected) {
+        kaku pol = reactor.poll(r, 1000, 8);
+        moshi (pol.error != mu) { nukeru; }
+        moshi (len(pol.events) > 0) {
+            kaku fin = tcp_async.finish_connect(conn);
+            moshi (fin.error != mu) {
+                chant("finish_connect failed");
+                reactor.cancel(r, op, conn.handle);
+                reactor.close(r);
+                kaesu 1;
+            }
+            moshi (!fin.pending) {
+                connected = hai;
+            }
+        }
+    }
+
+    // 2. 处理部分写入，完整发送请求载荷
+    kaku payload = string.to_bytes("hello mio async tcp\n");
+    kaku sent_off = 0;
+    aida (sent_off < len(payload)) {
+        kaku wr = tcp_async.write(conn, payload, sent_off, len(payload) - sent_off);
+        moshi (wr.error != mu) { nukeru; }
+        moshi (wr.pending) {
+            reactor.update(r, op, conn.handle, reactor.writable);
+            reactor.poll(r, 1000, 8);
+        } sore {
+            sent_off = sent_off + wr.count;
+        }
+    }
+
+    // 3. 切换为监听 readable 并接收回显响应
+    reactor.update(r, op, conn.handle, reactor.readable);
+    kaku recv_buf = array.make[uint8](1024, uint8(0));
+    kaku received = 0;
+    aida (received < sent_off) {
+        kaku pol = reactor.poll(r, 1000, 8);
+        moshi (pol.error != mu) { nukeru; }
+        moshi (len(pol.events) > 0) {
+            kaku rd = tcp_async.read(conn, recv_buf, received, len(recv_buf) - received);
+            moshi (rd.error != mu || rd.eof) { nukeru; }
+            moshi (!rd.pending) {
+                received = received + rd.count;
+            }
+        }
+    }
+
+    chant(received);
+    reactor.cancel(r, op, conn.handle);
+    tcp_async.close(conn);
+    reactor.close(r);
+    kaesu 0;
+}
+
+main();

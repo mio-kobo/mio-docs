@@ -58,6 +58,24 @@ Mio V2.2 在 V2.0/V2.1 共通语言语法基础上新增了显式所有权转移
 | CLI 命令与测试执行 | [开发工具](/docs/v2.2/tooling/cli) |
 | 精确语法与类型规则 | [语言参考](/docs/v2.2/reference) |
 
+### 第五部分：多线程与并发编程
+
+| 章节 | 主题 |
+| --- | --- |
+| [01. Mio 多线程编程入门](/docs/v2.2/learn/concurrency-basics) | 原生线程、`kiso/thread`、`start`、`join` 与 `join_checked` |
+| [02. 使用 Channel 实现线程间通信](/docs/v2.2/learn/concurrency-channel) | MPMC `Channel<T>`、`send`/`receive`、关闭语义与资源释放 |
+| [03. 使用 yuzuru 实现安全的所有权转移](/docs/v2.2/learn/concurrency-ownership) | `yuzuru`（V06）移动语义、编译错误与跨线程安全传递 |
+| [04. 使用 Mio 实现 Worker Pool](/docs/v2.2/learn/concurrency-worker-pool) | 多 Worker 线程池任务队列、优雅退出与结果汇总 |
+
+### 第六部分：Reactor 与异步 TCP
+
+| 章节 | 主题 |
+| --- | --- |
+| [05. Mio 异步 TCP 与 Reactor 入门](/docs/v2.2/learn/async-tcp-basics) | `kiso/reactor` 事件循环、`Interest`、就绪通知与 `wake` |
+| [06. 实战：使用 Mio 编写异步 TCP Echo Server](/docs/v2.2/learn/async-tcp-server) | 非阻塞 `listen`/`accept`、部分读写与多客户端状态机 |
+| [07. 实战：使用 Mio 编写异步 TCP Client](/docs/v2.2/learn/async-tcp-client) | 非阻塞 `connect`/`finish_connect`、收发循环与超时控制 |
+| [08. 综合项目：构建并发 TCP 服务端](/docs/v2.2/learn/concurrent-tcp-server) | 单线程 Reactor + Worker Pool + `yuzuru` + `reactor.wake` |
+
 ## 阅读建议
 
 1. 第一部分中的示例大多只有顶层语句或简单函数，先运行后再修改参数观察输出。

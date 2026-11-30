@@ -1,0 +1,46 @@
+yobu "kiso/thread";
+
+waza make_producer(ch: thread.Channel<[]int64>) -> () -> int64 {
+    kaesu waza () -> int64 {
+        kaku i = 1;
+        aida (i <= 5) {
+            kaku msg = [i, i * 10];
+            kaku res = thread.send[[]int64](ch, yuzuru msg);
+            moshi (!res.sent) {
+                kaesu -1;
+            }
+            i = i + 1;
+        }
+        thread.close[[]int64](ch);
+        kaesu 5;
+    };
+}
+
+waza main() -> int64 {
+    kaku created = thread.channel_new_checked[[]int64](2, [0]);
+    kaku ch = created.channel;
+    moshi (ch != mu) {
+        kaku p = thread.start(make_producer(ch));
+        moshi (p > 0) {
+            kaku sum = 0;
+            aida (hai) {
+                kaku got = thread.receive[[]int64](ch);
+                moshi (got.closed) { nukeru; }
+                sum = sum + got.item[1];
+            }
+            kaku joined = thread.join_checked(p);
+            thread.destroy[[]int64](ch);
+            moshi (!joined.ok) { kaesu 1; }
+            chant(sum);
+            kaesu 0;
+        }
+        thread.close[[]int64](ch);
+        thread.destroy[[]int64](ch);
+        kaesu 1;
+    }
+    chant("channel_new_checked failed");
+    chant(created.error);
+    kaesu 1;
+}
+
+main();

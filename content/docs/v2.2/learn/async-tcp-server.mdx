@@ -1,0 +1,246 @@
+---
+title: 实战：使用 Mio 编写异步 TCP Echo Server
+description: 使用 kiso/reactor 与 kiso/net/tcp_async 构建多连接异步 Echo Server，正确处理部分读写、背压与连接清理。
+---
+
+> **版本说明：** 本实战教程基于 Mio V2.2（`Mio-2.2.0`，`86d3e4a`），适用于 Linux（`epoll`）与 macOS（`kqueue`）。
+
+## 1. 学习目标
+
+- 使用单线程 Reactor 同时管理监听套接字与多个并发客户端连接。
+- 正确处理**水平触发循环 `accept` / `read`**、**部分写入（Partial Write）**与发送背压。
+- 在客户端断开（`eof`）或出错时正确清理 `reactor.cancel` 与 `tcp_async.close`。
+
+## 2. 前置知识
+
+- [Mio 异步 TCP 与 Reactor 入门](/docs/v2.2/learn/async-tcp-basics)
+- [结构体](/docs/v2.2/learn/structs)与[数组](/docs/v2.2/learn/arrays)
+
+## 3. 原理介绍
+
+单线程异步服务端通过 `Operation.id` 区分事件来源：
+- 若 `ev.operation == listen_op.id`，说明监听套接字有新连接等待 `accept`（在水平触发下循环 `accept` 直到无待处理连接）。
+- 否则在连接表中找到匹配 `st.op.id == ev.operation` 的客户端状态 `ConnState`：
+  - 若 `ev.readable`，循环 `read` 到 `rd.pending` 或 `rd.eof`，将收到的数据追加到发送缓冲 `out_buf` 并尝试写出；
+  - 若一次 `write` 未能写完（`wr.pending == hai`），通过 `reactor.update` 同时订阅 `readable + writable`；待内核发送缓冲区腾出空间触发 `ev.writable` 时再续写，写完后改回仅订阅 `readable`（避免空转忙等）。
+
+```mermaid
+sequenceDiagram
+    participant C as Client (nc)
+    participant R as Reactor (epoll/kqueue)
+    participant S as Mio Echo Server
+
+    C->>R: TCP SYN (新连接)
+    R-->>S: poll() 返回 listen_op readable
+    S->>S: tcp_async.accept() + submit(conn, readable)
+    C->>R: 发送 "hello"
+    R-->>S: poll() 返回 conn_op readable
+    S->>S: read() 到 pending，尝试 write()
+    alt 发送缓冲区满 (wr.pending)
+        S->>R: update(conn_op, readable + writable)
+        R-->>S: poll() 返回 conn_op writable
+        S->>S: 从 out_offset 续写并切回 readable
+    end
+    C->>R: 关闭连接 (FIN)
+    R-->>S: poll() 返回 readable -> read() 返回 eof=hai
+    S->>R: cancel(conn_op) + close(conn)
+```
+
+## 4. API 介绍
+
+- `tcp_async.listen(addr, backlog)` / `accept(listener)`
+- `tcp_async.read(conn, buf, off, len)` / `write(conn, buf, off, len)`
+- `reactor.submit(r, h, interest)` / `update(r, op, h, interest)` / `cancel(r, op, h)`
+
+## 5. 第一个示例：部分写入续写辅助函数
+
+```mio title="FlushWriteSnippet.mio" no-run
+waza flush_write(r: reactor.Reactor, state: ConnState) -> ConnState {
+    kaku off = state.out_offset;
+    kaku total = len(state.out_buf);
+    aida (off < total) {
+        kaku wr = tcp_async.write(state.conn, state.out_buf, off, total - off);
+        moshi (wr.error != mu) {
+            reactor.cancel(r, state.op, state.conn.handle);
+            tcp_async.close(state.conn);
+            kaesu ConnState { conn: state.conn, op: state.op, out_buf: [], out_offset: 0, closed: hai };
+        }
+        moshi (wr.pending) {
+            reactor.update(r, state.op, state.conn.handle, reactor.readable + reactor.writable);
+            kaesu ConnState { conn: state.conn, op: state.op, out_buf: state.out_buf, out_offset: off, closed: iie };
+        }
+        off = off + wr.count;
+    }
+    reactor.update(r, state.op, state.conn.handle, reactor.readable);
+    kaesu ConnState { conn: state.conn, op: state.op, out_buf: [], out_offset: 0, closed: iie };
+}
+```
+
+## 6. 完整实战案例：异步 TCP Echo Server
+
+对应 `examples/learn/async-tcp/06_echo_server.mio`：
+
+```mio title="06_echo_server.mio" no-run
+yobu "kiso/array";
+yobu "kiso/net/tcp";
+yobu "kiso/net/tcp_async";
+yobu "kiso/reactor";
+
+kata ConnState {
+    conn: tcp_async.AsyncConnection;
+    op: reactor.Operation;
+    out_buf: []uint8;
+    out_offset: int64;
+    closed: bool;
+}
+
+waza flush_write(r: reactor.Reactor, state: ConnState) -> ConnState {
+    kaku off = state.out_offset;
+    kaku total = len(state.out_buf);
+    aida (off < total) {
+        kaku wr = tcp_async.write(state.conn, state.out_buf, off, total - off);
+        moshi (wr.error != mu) {
+            reactor.cancel(r, state.op, state.conn.handle);
+            tcp_async.close(state.conn);
+            kaesu ConnState { conn: state.conn, op: state.op, out_buf: [], out_offset: 0, closed: hai };
+        }
+        moshi (wr.pending) {
+            reactor.update(r, state.op, state.conn.handle, reactor.readable + reactor.writable);
+            kaesu ConnState { conn: state.conn, op: state.op, out_buf: state.out_buf, out_offset: off, closed: iie };
+        }
+        off = off + wr.count;
+    }
+    reactor.update(r, state.op, state.conn.handle, reactor.readable);
+    kaesu ConnState { conn: state.conn, op: state.op, out_buf: [], out_offset: 0, closed: iie };
+}
+
+waza main() -> int64 {
+    kaku opened = reactor.open();
+    kaku r = opened.reactor;
+    moshi (r != mu) {
+        kaku listened = tcp_async.listen(tcp.ipv4(uint8(127), uint8(0), uint8(0), uint8(1), 18082), 64);
+        kaku listener = listened.listener;
+        moshi (listener != mu) {
+            kaku sub = reactor.submit(r, listener.handle, reactor.readable);
+            kaku listen_op = sub.operation;
+            moshi (listen_op != mu) {
+                kaku conns: []ConnState = [];
+                kaku running = hai;
+                kaku buf = array.make[uint8](1024, uint8(0));
+
+                aida (running) {
+                    kaku pol = reactor.poll(r, 1000, 32);
+                    moshi (pol.error != mu) { nukeru; }
+
+                    kaku i = 0;
+                    aida (i < len(pol.events)) {
+                        kaku ev = pol.events[i];
+                        moshi (ev.operation == listen_op.id) {
+                            aida (hai) {
+                                kaku acc = tcp_async.accept(listener);
+                                kaku conn = acc.connection;
+                                moshi (conn != mu) {
+                                    kaku csub = reactor.submit(r, conn.handle, reactor.readable);
+                                    kaku cop = csub.operation;
+                                    moshi (cop != mu) {
+                                        array.push(conns, ConnState { conn: conn, op: cop, out_buf: [], out_offset: 0, closed: iie });
+                                    } sore {
+                                        tcp_async.close(conn);
+                                    }
+                                } sore {
+                                    nukeru;
+                                }
+                            }
+                        } sore {
+                            kaku j = 0;
+                            aida (j < len(conns)) {
+                                kaku st = conns[j];
+                                moshi (!st.closed && st.op.id == ev.operation) {
+                                    moshi (ev.readable) {
+                                        aida (hai) {
+                                            kaku rd = tcp_async.read(st.conn, buf, 0, len(buf));
+                                            moshi (rd.pending) { nukeru; }
+                                            moshi (rd.error != mu || rd.eof) {
+                                                reactor.cancel(r, st.op, st.conn.handle);
+                                                tcp_async.close(st.conn);
+                                                conns[j] = ConnState { conn: st.conn, op: st.op, out_buf: [], out_offset: 0, closed: hai };
+                                                nukeru;
+                                            }
+                                            kaku k = 0;
+                                            aida (k < rd.count) {
+                                                array.push(st.out_buf, buf[k]);
+                                                k = k + 1;
+                                            }
+                                            st = flush_write(r, st);
+                                            conns[j] = st;
+                                            moshi (st.closed) { nukeru; }
+                                        }
+                                    }
+                                    moshi (!conns[j].closed && ev.writable && conns[j].out_offset < len(conns[j].out_buf)) {
+                                        conns[j] = flush_write(r, conns[j]);
+                                    }
+                                }
+                                j = j + 1;
+                            }
+                        }
+                        i = i + 1;
+                    }
+                }
+
+                reactor.cancel(r, listen_op, listener.handle);
+            }
+            tcp_async.close_listener(listener);
+        }
+        reactor.close(r);
+        kaesu 0;
+    }
+    kaesu 1;
+}
+
+main();
+```
+
+## 7. 逐段代码解释
+
+1. **`accept` 循环**：在 `ev.operation == listen_op.id` 分支内循环调用 `tcp_async.accept`，直到 `conn == mu`（即队列中的新连接已全部接走）。
+2. **`read` 循环**：每次读取最多 1024 字节，遇到 `rd.pending` 说明内核接收缓冲已排空，跳出内层循环；遇到 `rd.eof` 或错误则先 `reactor.cancel` 再 `tcp_async.close`。
+3. **按需订阅 `writable`**：仅在 `wr.pending` 时才调用 `reactor.update` 加上 `reactor.writable`，写完后立刻切回仅监听 `readable`，防止水平触发模式下空闲连接持续唤醒 `poll`。
+
+## 8. 运行方法与测试命令
+
+```sh
+# 终端 1：启动服务端（需使用 Mio-2.2.0 原生 CLI）
+mio check examples/learn/async-tcp/06_echo_server.mio
+mio run examples/learn/async-tcp/06_echo_server.mio
+
+# 终端 2：使用 nc 客户端测试回显
+nc 127.0.0.1 18082
+```
+
+## 9. 预期输出
+
+- **静态检查**：`06_echo_server.mio` 已在 `Mio 2.2.0-dev`（`86d3e4a`）通过 `mio check`。
+- **原生运行**：`NOT_RUN`（需原生 CLI 在 Linux/macOS 运行）。在 `nc 127.0.0.1 18082` 中输入任意文本并回车，服务端将原样回显相同字节。
+
+## 10. 错误处理
+
+- 端口被占用时，`tcp_async.listen` 返回 `AsyncError.AddressInUse()`，代码安全跳过并关闭 Reactor。
+- `reactor.submit` 失败时，立即关闭已 `accept` 的 `conn`，避免文件描述符泄漏。
+
+## 11. 平台支持说明
+
+- 适用于 `linux-amd64`、`linux-arm64`、`darwin-arm64`、`darwin-amd64`。Windows 不支持 `kiso/reactor`。
+
+## 12. 常见问题
+
+- **`AddressInUse` 如何排查？** 检查是否有残留进程占用 `18082` 端口（`lsof -i :18082` 或 `ss -tulpn`）。
+- **为什么只收到部分文本？** TCP 是字节流而非消息帧，客户端单次发送较长数据时可能被拆分为多次 `read`；本示例通过逐字节追加并回显保证全部字节不丢失。
+
+## 13. 练习题
+
+1. 为 `conns` 数组增加定期回收逻辑：当 `st.closed == hai` 的槽位超过一定数量时，压缩数组释放已关闭记录。
+2. 在收到特定命令字节（如 `"quit\n"`）时将 `running = iie`，实现服务端主动优雅退出并关闭所有连接。
+
+## 14. 下一篇教程
+
+- [实战：使用 Mio 编写异步 TCP Client](/docs/v2.2/learn/async-tcp-client)

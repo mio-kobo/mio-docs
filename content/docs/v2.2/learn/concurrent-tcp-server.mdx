@@ -1,0 +1,239 @@
+---
+title: 综合项目：构建并发 TCP 服务端
+description: 组合 Native Thread、MPMC Channel、yuzuru、Reactor 与 Async TCP 构建事件循环 + Worker Pool 并发服务端，并核验当前能力边界。
+---
+
+> **版本说明：** 本综合项目基于 Mio V2.2（`Mio-2.2.0`，`86d3e4a`），需同时具备 `kiso/thread` 与 `kiso/reactor`，因此仅支持 **`linux-amd64`** 与 **`darwin-arm64`**。
+
+## 1. 学习目标
+
+- 将单线程 I/O 事件循环（Reactor + Async TCP）与多线程计算池（Thread + Channel + `yuzuru`）组合为完整架构。
+- 理解 `reactor.wake(r)` 作为唯一跨线程安全入口的作用。
+- 明确当前版本下 Reactor、Thread、GC 与 FFI 组合的真实限制。
+
+## 2. 前置知识
+
+- [使用 Mio 实现 Worker Pool](/docs/v2.2/learn/concurrency-worker-pool)
+- [实战：使用 Mio 编写异步 TCP Echo Server](/docs/v2.2/learn/async-tcp-server)
+
+## 3. 原理介绍与当前能力边界核验
+
+在编写组合架构前，必须先核验 `Mio-2.2.0`（`86d3e4a`）对各组件混用的真实约束：
+
+1. **允许的组合**：纯 Mio 实现的 `kiso/reactor` + `kiso/net/tcp_async` + `kiso/thread` + `yuzuru` **可以**在同一程序中组合。
+   - **Reactor 线程安全边界**：`Reactor` 实例由主线程独占，所有 `submit`/`update`/`poll`/`cancel` 只在主线程调用；Worker 线程**只允许调用 `reactor.wake(r)`**（源码中为线程安全的 `eventfd`/`EVFILT_USER` 唤醒）。
+   - **GC 阻塞进度**：在 `linux-amd64` 上，主线程阻塞于 `reactor.poll` 前会发布栈帧根并让出运行态，Worker 线程触发的 GC 不会因主线程等待网络事件而卡死（`tests/threads/socket_gc_progress.mio`）。
+2. **禁止的组合**：在 `linux-amd64` 上，启用了 `= c` 动态链接或 `kiso/ffi/linux` 的程序在编译期会拒绝 OS 线程（`E_CABI`）。因此不要在同一可执行文件中混用 `kiso/thread` 与 `kiso/ffi/linux`。
+
+```mermaid
+flowchart LR
+    C["客户端连接"] <-->|"tcp_async read/write"| EV["主线程: Reactor 事件循环<br/>(独占 poll/submit/cancel)"]
+    EV -->|"send(tasks, yuzuru req)"| TQ["tasks: Channel<WorkRequest>"]
+    TQ --> W1["Worker 1"]
+    TQ --> W2["Worker 2"]
+    W1 -->|"send(results, yuzuru resp)<br/>+ reactor.wake(r)"| RQ["results: Channel<WorkResponse>"]
+    W2 -->|"send(results, yuzuru resp)<br/>+ reactor.wake(r)"| RQ
+    RQ -->|"poll 被唤醒后排空写回客户端"| EV
+```
+
+## 4. API 介绍
+
+本综合项目组合使用 `reactor.{open, submit, poll, wake, cancel, close}`、`tcp_async.{listen, accept, read, write, close, close_listener}` 与 `thread.{channel_new_checked, start, join_checked, send, receive, close, destroy}`。
+
+## 5. 第一个示例：跨线程唤醒 Reactor
+
+```mio title="WakeSnippet.mio" no-run
+// Worker 线程完成计算后，先通过 Channel 投递结果，再调用 reactor.wake(r) 唤醒主线程
+thread.send[WorkResponse](results, yuzuru resp);
+reactor.wake(r);
+```
+
+## 6. 完整实战案例：并发 TCP 服务端
+
+对应 `examples/learn/async-tcp/08_concurrent_tcp_server.mio`：
+
+```mio title="08_concurrent_tcp_server.mio" no-run
+yobu "kiso/array";
+yobu "kiso/net/tcp";
+yobu "kiso/net/tcp_async";
+yobu "kiso/reactor";
+yobu "kiso/thread";
+
+kata WorkRequest {
+    conn_slot: int64;
+    payload: []uint8;
+}
+
+kata WorkResponse {
+    conn_slot: int64;
+    payload: []uint8;
+}
+
+kata ClientSlot {
+    conn: tcp_async.AsyncConnection;
+    op: reactor.Operation;
+    closed: bool;
+}
+
+waza process_payload(data: []uint8) -> []uint8 {
+    kaku out = array.make[uint8](len(data), uint8(0));
+    kaku i = 0;
+    aida (i < len(data)) {
+        out[i] = data[i];
+        i = i + 1;
+    }
+    kaesu out;
+}
+
+waza make_worker(
+    tasks: thread.Channel<WorkRequest>,
+    results: thread.Channel<WorkResponse>,
+    r: reactor.Reactor
+) -> () -> int64 {
+    kaesu waza () -> int64 {
+        aida (hai) {
+            kaku got = thread.receive[WorkRequest](tasks);
+            moshi (got.closed) { nukeru; }
+            kaku processed = process_payload(got.item.payload);
+            kaku resp = WorkResponse { conn_slot: got.item.conn_slot, payload: processed };
+            thread.send[WorkResponse](results, yuzuru resp);
+            reactor.wake(r);
+        }
+        kaesu 0;
+    };
+}
+
+waza main() -> int64 {
+    kaku opened = reactor.open();
+    kaku r = opened.reactor;
+    moshi (r != mu) {
+        kaku task_ch_res = thread.channel_new_checked[WorkRequest](32, WorkRequest { conn_slot: -1, payload: [] });
+        kaku tasks = task_ch_res.channel;
+        moshi (tasks != mu) {
+            kaku res_ch_res = thread.channel_new_checked[WorkResponse](32, WorkResponse { conn_slot: -1, payload: [] });
+            kaku results = res_ch_res.channel;
+            moshi (results != mu) {
+                kaku w0 = thread.start(make_worker(tasks, results, r));
+                kaku w1 = thread.start(make_worker(tasks, results, r));
+
+                kaku listened = tcp_async.listen(tcp.ipv4(uint8(127), uint8(0), uint8(0), uint8(1), 18083), 64);
+                kaku listener = listened.listener;
+                moshi (listener != mu) {
+                    kaku lsub = reactor.submit(r, listener.handle, reactor.readable);
+                    kaku listen_op = lsub.operation;
+                    moshi (listen_op != mu) {
+                        kaku clients: []ClientSlot = [];
+                        kaku buf = array.make[uint8](1024, uint8(0));
+                        kaku rounds = 0;
+
+                        aida (rounds < 20) {
+                            kaku pol = reactor.poll(r, 100, 32);
+                            moshi (pol.error != mu) { nukeru; }
+
+                            kaku i = 0;
+                            aida (i < len(pol.events)) {
+                                kaku ev = pol.events[i];
+                                moshi (ev.operation == listen_op.id) {
+                                    kaku acc = tcp_async.accept(listener);
+                                    kaku conn = acc.connection;
+                                    moshi (conn != mu) {
+                                        kaku csub = reactor.submit(r, conn.handle, reactor.readable);
+                                        kaku cop = csub.operation;
+                                        moshi (cop != mu) {
+                                            array.push(clients, ClientSlot { conn: conn, op: cop, closed: iie });
+                                        } sore {
+                                            tcp_async.close(conn);
+                                        }
+                                    }
+                                } sore {
+                                    kaku j = 0;
+                                    aida (j < len(clients)) {
+                                        kaku st = clients[j];
+                                        moshi (!st.closed && st.op.id == ev.operation && ev.readable) {
+                                            kaku rd = tcp_async.read(st.conn, buf, 0, len(buf));
+                                            moshi (rd.error != mu || rd.eof) {
+                                                reactor.cancel(r, st.op, st.conn.handle);
+                                                tcp_async.close(st.conn);
+                                                clients[j] = ClientSlot { conn: st.conn, op: st.op, closed: hai };
+                                            } sore {
+                                                moshi (!rd.pending && rd.count > 0) {
+                                                    kaku req_data: []uint8 = [];
+                                                    kaku k = 0;
+                                                    aida (k < rd.count) {
+                                                        array.push(req_data, buf[k]);
+                                                        k = k + 1;
+                                                    }
+                                                    kaku req = WorkRequest { conn_slot: j, payload: req_data };
+                                                    thread.send[WorkRequest](tasks, yuzuru req);
+                                                }
+                                            }
+                                        }
+                                        j = j + 1;
+                                    }
+                                }
+                                i = i + 1;
+                            }
+                            rounds = rounds + 1;
+                        }
+
+                        reactor.cancel(r, listen_op, listener.handle);
+                    }
+                    tcp_async.close_listener(listener);
+                }
+
+                thread.close[WorkRequest](tasks);
+                thread.join_checked(w0);
+                thread.join_checked(w1);
+                thread.close[WorkResponse](results);
+                thread.destroy[WorkResponse](results);
+            }
+            thread.destroy[WorkRequest](tasks);
+        }
+        reactor.close(r);
+        kaesu 0;
+    }
+    kaesu 1;
+}
+
+main();
+```
+
+## 7. 逐段代码解释
+
+1. **为什么把 `req_data` 拷贝为独立局部数组再 `yuzuru req`？** `buf` 是主线程复用的 1024 字节接收缓冲，不能移交所有权；为每个请求构造独立的 `req_data` 后再通过 `yuzuru req` 零拷贝移交给 Worker，既保证主线程继续收包，又满足所有权隔离。
+2. **主线程与 Worker 分工**：主线程只负责 `poll`、非阻塞收发和连接表维护，重计算放在 Worker 线程执行，避免阻塞整个事件循环。
+3. **优雅关闭顺序**：先取消监听注册并关闭 `listener`，再 `close(tasks)` 让 Worker 退出并 `join_checked`，最后销毁两个通道与 `reactor.close(r)`。
+
+## 8. 运行方法
+
+```sh
+# 仅在同时支持 kiso/thread 与 kiso/reactor 的 linux-amd64 或 darwin-arm64 上运行
+mio run examples/learn/async-tcp/08_concurrent_tcp_server.mio
+```
+
+## 9. 预期输出
+
+> **验证状态标注：** `NOT_RUN`（需 `Mio-2.2.0` 原生 CLI 在 `linux-amd64` 或 `darwin-arm64` 运行）。服务端监听 `127.0.0.1:18083`，在 20 轮事件循环后优雅关闭并以 `0` 退出。
+
+## 10. 错误处理
+
+- 任一前置资源（`tasks`、`results`、`listener`、`listen_op`）创建失败时，代码按申请逆序清理已创建的线程、通道与 Reactor 句柄。
+
+## 11. 平台支持说明
+
+- **支持**：`linux-amd64`、`darwin-arm64`。
+- **不支持**：`linux-arm64`、`darwin-amd64`（无 `kiso/thread`）、`windows-amd64`、`windows-arm64`（无 `kiso/thread` 与 `kiso/reactor`）。在仅支持 `kiso/reactor` 的平台（`linux-arm64`、`darwin-amd64`），应退回到第 06 篇的单线程 Reactor 架构。
+
+## 12. 常见问题
+
+- **如何在被 `reactor.wake(r)` 唤醒后及时把 `results` 写回客户端？** 当 `pol.woken == hai`（或每轮 `poll` 结束时），若先为 `results` 通道配套一个非阻塞排空循环（或原子待取计数），即可在主线程将 `WorkResponse` 写入对应 `clients[resp.conn_slot]`。
+
+## 13. 练习题
+
+1. 在 `08_concurrent_tcp_server.mio` 的每轮事件循环末尾增加对 `results` 的写回逻辑（可先用 `os.monotonic_ms()` 或状态数组配合非阻塞写回），实现完整的并发 Echo 往返。
+2. 尝试将 `process_payload` 替换为带简单哈希或素数统计的 CPU 密集计算，并用多个 `nc` 客户端并发测试响应延迟。
+
+## 14. 延伸阅读
+
+- [Bunko 标准库](/docs/v2.2/kiso)
+- [V2.2 版本与验证状态](/docs/v2.2/development)
