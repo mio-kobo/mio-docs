@@ -1,6 +1,6 @@
 ---
 title: 并发与 yuzuru 所有权转移
-description: Mio V2.2 的 yuzuru 显式所有权转移语义、静态隔离规则与诊断码。
+description: Mio V2.2 的 yuzuru 显式所有权转移语义、静态别名与跨函数效应分析及诊断码。
 ---
 
 ## yuzuru 所有权转移 <FeatureBadge status="new" since="2.2" />
@@ -11,24 +11,44 @@ Mio V2.2 引入保留关键字 `yuzuru`（语言版本 V06），用于在线程�
 yobu "kiso/thread";
 
 kaku payload = [1, 2, 3];
-kaku ch = thread.channel_new(4, [0]);
-kaku res = thread.send(ch, yuzuru payload);
+kaku created = thread.channel_new_checked[[]int64](4, [0]);
+moshi (created.error == 0 && created.channel != mu) {
+    kaku ch = created.channel;
+    kaku res = thread.send[[]int64](ch, yuzuru payload);
+    moshi (!res.sent) {
+        // 发送失败时，原对象图通过 res.back 完整归还
+        chant(len(res.back));
+    }
+    thread.close[[]int64](ch);
+    thread.destroy[[]int64](ch);
+}
+```
+
+### 所有权状态流转
+
+```text
+Private(发送方) --yuzuru--> Pending(调用在途，仍在帧根中) --publish--> InTransit(Channel 环形数组) --receive--> Private(接收方)
+                                  │                                          │
+                                  └──── 通道已关闭 / 失败 ──> SendResult.back ──┘
 ```
 
 - **不改变普通赋值**：`a = b`、`f(a)` 与 `kaesu a` 保持原有别名语义，没有隐式 move。
 - **零拷贝**：运行时 `yuzuru x` 仅读取引用，不复制数组、Map 或结构体内部节点。
-- **失败归还**：若 `thread.send` 因通道关闭失败，被转移的对象图会通过 `SendResult.back` 返回给发送方，原变量 `payload` 在两条路径上均视为已失效。
+- **失败归还**：若 `thread.send` 因通道关闭失败，被转移的对象图会通过 `SendResult.back` 返回给发送方；原变量 `payload` 在成功与失败两条路径上均视为已失效，必须重新赋值后才能再次使用。
 
-## 静态限制与诊断码
+## 静态别名、跨函数效应与诊断码
 
-编译器对包含 `yuzuru` 的函数执行流敏感所有权与跨函数效应分析，下列情况会在编译期报错：
+编译器（Go 前端 `internal/typecheck/ownership.go` 与自托管前端 `selfhost/typecheck/ownership.mio`）对包含 `yuzuru` 的函数执行流敏感所有权检查与自底向上跨函数效应摘要分析：
+
+- **可总结的纯用户函数**：若被调函数无顶层变量访问、无闭包捕获、无间接调用、非递归且不传函数值，编译器会追踪哪些参数可能与返回值共享别名或相互连接；因此对新鲜副本执行 `yuzuru` 可通过检查。
+- **不可总结调用与逃逸**：传入全局可变变量、闭包捕获变量或未摘要/间接调用的对象视为已逃逸，禁止转移。
 
 | 诊断码 | 含义 |
 | --- | --- |
 | `E0103` | `yuzuru` 操作数不是单个变量名（如写了 `yuzuru a.b`、`yuzuru a[0]` 或 `yuzuru f(x)`） |
-| `E0701` | 操作数不可转移（例如函数参数、常量、被闭包捕获的变量、被函数引用的顶层变量，或已逃逸到全局/未摘要外部调用的对象） |
+| `E0701` | 操作数不可转移（例如函数参数、常量、被闭包捕获的变量、被函数引用的顶层变量，或已逃逸到全局/未摘要调用的对象） |
 | `E0702` | 转移后继续使用原变量（含分支、循环下一轮迭代路径） |
 | `E0703` | 对同一变量执行重复转移 |
 | `E0704` | 转移时仍存在指向同一对象图的活跃别名变量 |
 
-详见 [`kiso/thread`](/docs/v2.2/kiso/thread) 与设计说明 `docs/concurrency.md`。
+详见 [`kiso/thread`](/docs/v2.2/kiso/thread) 与主仓库 `docs/concurrency.md`。

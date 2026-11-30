@@ -1,18 +1,70 @@
 ---
 title: kiso/ffi · 原生动态库与内存缓冲区
-description: Mio V2.2 的运行时动态库加载、符号绑定与受边界检查的原生内存视图。
+description: Mio V2.2 按平台划分的运行时动态库加载、符号绑定与受边界检查的原生内存视图。
 ---
 
-## 概览 <FeatureBadge status="new" since="2.2" />
+## 概览 <FeatureBadge status="new" since="2.2" /> <PlatformSupport showArch={true} systems={{ macos: { arm64: "full", x86_64: "unsupported" }, linux: { x86_64: "full", arm64: "unsupported" }, windows: { x86_64: "full", arm64: "unsupported" } }} />
 
-Mio V2.2 提供标准库级的原生 FFI 支持，按平台划分为以下模块：
+Mio V2.2 将运行时动态库加载与受边界检查的原生内存管理按目标平台拆分为三个独立模块（未列出的架构当前不支持，会在编译期或运行期拒绝）：
 
-- **`kiso/ffi`**：Windows AMD64 动态加载辅助入口（依赖随行 `mio_native_ffi.dll` 辅助库，提供 `open`、`symbol`、`close`、`release` 及原生缓冲区接口）。
-- **`kiso/ffi/linux`**：Linux AMD64 原生运行期动态库加载（`dlopen`/`dlsym` 封装）与受边界检查的原生内存缓冲区（`ffi.mio`、`memory.mio`）。
-- **`kiso/ffi/darwin`**：macOS ARM64 动态库加载、固定原型与可变参调用（`variadic.mio`）、结构体/联合体聚合布局计算（`aggregate.mio`）及原生内存缓冲区（`memory.mio`）。
+| 模块路径 | 目标平台 | 实现与部署要求 |
+| --- | --- | --- |
+| `kiso/ffi` | `windows-amd64` | 依赖随行辅助库 `mio_native_ffi.dll`（由 `native/ffi/windows.c` 编译），配合 `= c "mio.dynamic.dll" "<sym>"` 声明调用 |
+| `kiso/ffi/linux` | `linux-amd64` | 基于 `glibc 2.34+`（`dlopen`/`dlsym`）与间接调用标记 `mio_ffi_indirect`；不可与 `kiso/thread` 混用 |
+| `kiso/ffi/darwin` | `darwin-arm64` | 基于 `libSystem`（`RTLD_NOW \| RTLD_LOCAL \| RTLD_FIRST`），支持变参（`variadic.mio`）、聚合布局（`aggregate.mio`）及多线程访问 |
 
-## 运行时边界
+> **五层边界说明：** 语言级 C ABI（`= c`）、共享库符号导出（`export` / `--shared` / `--kind=dylib` / `--emit=dll`）、系统动态库加载、运行时原生函数调用与平台辅助实现（如 Windows `mio_native_ffi.dll`）属于不同层次的能力，不能混为一谈。Go 参考 VM 始终拒绝执行 C ABI 调用（`E_FFI_RUNTIME`）。
 
-- C ABI 仅传输标量（`int8`–`int64`、`uint8`–`uint64`、`float32`、`float64`、`rune`、`cptr`）及返回位置 `unit`。Mio 字符串、数组、Map 与闭包不会直接跨 ABI 传递。
-- Go 参考 VM 与未实现对应后端的目标会在编译期或运行期拒绝 FFI 调用。
-- 详细 ABI 规则与示例参见仓库文档 `docs/ffi-abi.md` 与 `docs/darwin-ffi-abi.md`。
+## 各平台核心接口
+
+### Linux AMD64（`kiso/ffi/linux`）
+
+- **库与符号**：`open(path)`（须含 `/` 或为绝对路径，否则报 `E_FFI_PATH`）、`open_system(name)`、`close(lib)`、`symbol(lib, name, sig)`、`release(fn)`、`check(fn, sig)`、`last_error()`、`last_call_ok()`。
+- **类型化调用门控**：`call_i_`、`call_i_ii`、`call_l_ll`、`call_d_dd`、`call_p_n`、`call_z_nz`、`call_l_nznz` 等（先校验句柄代际与签名再进入原生代码）；高阶签名可使用 `unsafe_address(fn, sig)` 配合 `= c "mio_ffi_indirect"`。
+- **原生内存**：`alloc`、`alloc_zeroed`、`alloc_aligned`、`resize`、`free`、`slice`、`read_only`、`unsafe_borrow`、`release_buffer`、`read`/`write`/`fill`/`copy`、`get_*`/`set_*`、`c_string_buffer`、`c_string`、`pointer`。
+
+```mio title="LinuxFfiDemo.mio" no-run
+yobu "kiso/ffi/linux";
+
+kaku lib = linux.open("./libmio_math.so");
+moshi (!linux.failed(lib)) {
+    kaku add = linux.symbol(lib, "mio_add", "i:ii");
+    moshi (linux.resolved(add)) {
+        chant(linux.call_i_ii(add, int32(10), int32(20)));
+        linux.release(add);
+    }
+    linux.close(lib);
+}
+```
+
+### Darwin ARM64（`kiso/ffi/darwin`）
+
+- **库与原型绑定**：`open(path)`、`close(lib)`、`symbol(lib, name, Prototype)`（带 Producer `mio_ffi_v1_` 签名别名校验）、`bind_c(lib, name, CPrototype)`、`bind_mio`、`invoke(fn, []Value)`、`invoke_int64*`/`invoke_float64*`/`invoke_bool`、`release(fn)`。
+- **变参与聚合布局**：`bind_variadic_c` / `invoke_variadic` / `release_variadic`（`variadic.mio`）；`scalar_layout`、`array_layout`、`struct_layout`、`union_layout`、`field_offset`、`alloc_aggregate`（`aggregate.mio`，遵循 Apple LP64 对齐）。
+- **原生内存**：`alloc`、`alloc_zeroed`、`alloc_aligned`、`resize`、`free`、`slice`、`read_only`、`unsafe_borrow`、`release_buffer`、`read`/`write`/`fill`/`copy`、`read_scalar`/`write_scalar`、`unsafe_read_pointer`、`c_string_buffer`、`read_utf8`、`read_c_string`。
+
+```mio title="DarwinFfiDemo.mio" no-run
+yobu "kiso/ffi/darwin";
+
+kaku opened = darwin.open("/usr/lib/libSystem.B.dylib");
+moshi (opened.library != mu) {
+    kaku lib = opened.library;
+    kaku binding = darwin.bind_c(lib, "getpid", darwin.CPrototype {
+        result: darwin.Scalar.I32(),
+        parameters: []
+    });
+    moshi (binding.function != mu) {
+        kaku res = darwin.invoke(binding.function, []);
+        moshi (res.error != "") { chant(res.error); }
+        darwin.release(binding.function);
+    }
+    darwin.close(lib);
+}
+```
+
+### Windows AMD64（`kiso/ffi`）
+
+- **库与调用**：`open(path)` / `symbol(lib_handle, name, result, params)` 返回 `Result { handle: uint64; error: uint32; os_error: uint32; }`；配合 `= c "mio.dynamic.dll" "<sym>"`（首位带 `function: uint64` 令牌参数，0–12 个 C 参数），无效或过期令牌在进入 C 前以 `E_FFI_CALL` 与退出码 `125` 终止。
+- **原生缓冲区**：`buffer_new(size)`、`buffer_free`、`buffer_data`、`buffer_pointer`、`buffer_set`、`buffer_get`、`bytes([]uint8)`、`signature`、`check`、`close`、`release`、`error`、`os_error`、`address`、`resources`。
+
+详细 ABI 与部署规范见主仓库 `docs/ffi-abi.md`、`docs/darwin-ffi-abi.md` 与 `docs/linux-dynamic-libraries.md`。

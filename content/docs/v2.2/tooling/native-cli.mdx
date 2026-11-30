@@ -1,52 +1,64 @@
 ---
-featureBadge: new
 title: Native CLI
-description: Mio v2.1.0 原生 CLI 的命令、目标平台与选项。
+description: Mio V2.2.0-dev 原生 CLI 的命令、六平台目标、共享库构建选项与本地化支持。
 ---
 
-## 原生 CLI <FeatureBadge status="new" since="2.1" /> <PlatformSupport showArch={true} systems={{ macos: { arm64: "full" }, linux: { x86_64: "full" }, windows: { x86_64: "full" } }} />
+## 原生 CLI <PlatformSupport showArch={true} systems={{ macos: { arm64: "full", x86_64: "full" }, linux: { x86_64: "full", arm64: "full" }, windows: { x86_64: "full", arm64: "full" } }} />
 
-本页适用于 [Mio v2.1.0](https://github.com/mio-kobo/mio/releases/tag/v2.1.0) 正式发行包。运行 `mio version` 核对版本号；部分帮助文本仍带有历史上的 candidate 字样。三平台的发行归档均已验证基础 CLI 行为，见 [验证与来源](/docs/v2.2/tooling/verification)。
+本页依据 `Mio-2.2.0` 开发分支（基线提交 `86d3e4a759b8190a0584c420d26557b45acb395f`，`selfhost/cli/main.mio`）整理。V2.2 尚未正式发布；如需核对已正式发行的三平台包，请参阅 [V2.1 Native CLI](/docs/v2.1/tooling/native-cli) 与 [验证与来源](/docs/v2.2/tooling/verification)。
 
 ### 命令及用途
 
-| 命令 | 正式 CLI 的行为 |
+| 命令 | V2.2 Native CLI 的行为 |
 | --- | --- |
-| `version`、`help` | 版本与帮助信息 |
-| `check` | 检查源码并输出诊断 |
-| `build` | 默认走原生构建；`--emit=mochi` 可生成 Mochi 字节码 |
+| `version`、`help` | 版本与按功能分组的帮助信息 |
+| `check` | 检查源码（含 V06 `yuzuru` 所有权与 C ABI 校验）并输出诊断 |
+| `build` | 默认走原生构建；支持 `--emit=mochi\|dll\|object`、`--shared`、`--kind=dylib` |
 | `run` | 从源码构建当前宿主的原生镜像，写入私有临时目录并启动子进程 |
-| `exec` | 读取 Mochi 字节码，再编译/启动原生程序 |
+| `exec` | 读取 Mochi 字节码（最高 v16），再编译/启动原生程序 |
 | `disasm` | 查看字节码结构 |
-| `fmt` <FeatureBadge status="new" since="2.2" /> | 格式化 `.mio` 源码（4 空格缩进）并整理 `yobu` 导入（`--check`、`--diff`、`--stdin`、`--no-organize-imports`） |
-| `test` | 交由 `selfhost/testrunner` |
-| `lsp` | 交由 `selfhost/lsp/rpc` 的 stdio 服务器 |
+| `fmt` <FeatureBadge status="new" since="2.2" /> | 格式化 `.mio` 源码（4 空格缩进）并整理 `yobu` 导入（`--check`、`--diff`、`--stdin`、`--stdin-filepath`、`--no-organize-imports`） |
+| `test` | 交由 `selfhost/testrunner` 在隔离原生子进程中执行 |
+| `lsp` | 交由 `selfhost/lsp/rpc` 的 stdio 服务器（支持 `rename`、格式化与 `Organize Imports`） |
 
-注意：V2.0.0 正式 Go CLI 的 `mio run` 与 `mio exec` 使用 Mochi VM；V2.1+ CLI 则采用**原生编译与进程启动**流程，不能混为一谈。
+注意：V2.0.0 正式 Go CLI 的 `mio run` 与 `mio exec` 使用 Mochi VM；V2.1+ Native CLI 则采用**原生编译与进程启动**流程，不能混为一谈。
 
-### 已有命令选项
+### 命令选项
 
 | 选项 | 使用方式 |
 | --- | --- |
 | `-o <path>` | 指定 build 输出文件；`run` 与 `exec` 自行管理原生临时路径 |
-| `--emit=mochi\|dll\|object` <FeatureBadge status="updated" since="2.2" /> | 选择 Mochi 字节码、Windows DLL 或目标文件输出 |
-| `--shared`、`--kind=dylib\|exe`、`--export <src=sym>` <FeatureBadge status="new" since="2.2" /> | 构建 Linux `.so` 或 macOS `.dylib` 共享库并导出符号 |
-| `--linker=native\|system`、`--soname` <FeatureBadge status="new" since="2.2" /> | 选择纯 Mio ELF 链接器或系统链接器（`--linker native` 不可用时直接报错，不静默回退） |
-| `--link`、`-L`、`-l`、`-F`、`-framework`、`--rpath` <FeatureBadge status="new" since="2.2" /> | 链接外部目标文件、静态/动态库、macOS Framework 与运行时搜索路径 |
+| `--emit=mochi\|dll\|object` <FeatureBadge status="updated" since="2.2" /> | 选择 Mochi 字节码、`windows-amd64` 无状态 `int64` DLL（须搭配 `build` 与默认 `--kind=exe`）或 `ET_REL` 目标文件（须搭配 `--shared`） |
+| `--shared`、`--kind=dylib\|exe`、`--export <src=sym>` <FeatureBadge status="new" since="2.2" /> | `--shared` 构建 Linux AMD64 `.so`（支持多模块目录）；`--kind=dylib --export <src=sym>` 构建 Darwin ARM64 `.dylib` |
+| `--linker <path\|native>`、`--soname <name>` <FeatureBadge status="new" since="2.2" /> | 为 Linux 共享库指定链接器或纯 Mio ELF 链接器 `--linker native`（不可用时直接报错，不静默回退到系统链接器） |
+| `--link`、`-L`、`-l`、`-F`、`-framework`、`--rpath` <FeatureBadge status="new" since="2.2" /> | 链接外部 `.o`/`.a`/`.so`/`.dylib`、搜索路径、Darwin Framework 与运行时搜索路径 |
 | `--bunko-root <directory>` | 显式指定 Bunko 路径 |
 | `--target=<target>` <FeatureBadge status="updated" since="2.2" /> | 支持 `darwin-arm64`、`linux-amd64`、`linux-arm64`、`darwin-amd64`、`windows-amd64`、`windows-arm64` |
 | `--gc-stress` | 源码原生构建的 GC 压力测试选项 |
-| `--observe`、`--emit-symbols <file>` | 仅用于 Darwin ARM64 源码原生 `build`，不能与 `--emit=mochi` 合用 |
-| `--format=human\|short\|json` | 选择源码诊断形式 |
+| `--observe`、`--emit-symbols <file>` | 仅用于 Darwin ARM64 源码原生 `build`，不能与 `--emit=mochi` 或 `--emit=dll` 合用 |
+| `--format=human\|short\|json` | 选择源码诊断或测试报告形式 |
 | `--color=auto\|always\|never` | 控制诊断与帮助文本的颜色输出 |
-| `--theme=auto\|dark\|light` <FeatureBadge status="new" since="2.1.2" /> | 选择帮助与诊断的语义调色板（`auto` 依次读取 `MIO_THEME` 与 `COLORFGBG`） |
-| `--lang=<locale>` <FeatureBadge status="new" since="2.1.2" /> | 指定 CLI 输出语言（支持 39 个 BCP 47 地区目录，也接受 `--lang <locale>`） |
-| `--verbose` | 开启详细诊断 |
+| `--theme=auto\|dark\|light` | 选择帮助与诊断的语义调色板（`auto` 依次读取 `MIO_THEME` 与 `COLORFGBG`） |
+| `--lang=<locale>` | 指定 CLI 输出语言（支持 39 个 BCP 47 地区目录，也接受 `--lang <locale>`） |
+| `--verbose` | 开启详细诊断（含链接命令回显） |
 | `--` | 对 `run` / `exec` 分隔后续用户程序参数 |
 
-`test` 与 `lsp` 使用独立的子命令解析逻辑。例如，无效的 Bunko 根目录返回 `E_BUNKO_ROOT` 和退出码 2；源码类型错误返回退出码 1。
+`test`、`fmt` 与 `lsp` 使用各自的子命令选项解析。无效的 Bunko 根目录返回 `E_BUNKO_ROOT` 和退出码 2；源码类型错误返回退出码 1；`mio fmt --check` 在需要格式化时返回 1、失败时返回 2。
 
-### CLI 本地化与终端主题 <FeatureBadge status="new" since="2.1.2" />
+### 共享库构建示例
+
+```sh
+# Linux AMD64 ELF 共享库（纯 Mio 原生链接器）
+mio build mio_math --shared --linker native -o libmio_math.so
+
+# Darwin ARM64 Mach-O 动态库
+mio build math.mio --kind dylib --export add=mio_math_add -o libmio_math.dylib
+
+# Windows AMD64 无状态 int64 DLL
+mio build math_dir --target windows-amd64 --emit=dll -o mio_math.dll
+```
+
+### CLI 本地化与终端主题
 
 自 `v2.1.2` 起，原生 CLI 与 Go 参考 CLI 共用一套内嵌的多语言目录（覆盖 39 个 BCP 47 地区标签），运行期完全离线，不访问网络也不依赖外部运行时。
 
@@ -57,7 +69,7 @@ description: Mio v2.1.0 原生 CLI 的命令、目标平台与选项。
 - **机器可读输出与边界**：`--format=json` 诊断与测试报告、LSP 协议帧、错误码（如 `E_OPTIONS`、`E0602`）及版本字符串保持字节稳定，不会被本地化或着色。编译器底层的类型/源码诊断细节、运行时 trap 与标准库外部文件系统/Bunko 错误仍保持英文技术原文（仅 CLI 标签与 `cause:` 本地化）；RTL 描述以纯 Unicode 输出，不插入不可见双向控制符。
 - **颜色优先级**：`--color=always/never` → `NO_COLOR` / `TERM=dumb` / `CLICOLOR=0` → `CLICOLOR_FORCE` → `CI` → TTY 检测。未明确检测到亮/暗背景时，`--theme=auto` 使用高对比度 ANSI 16 色语义角色，不发送 OSC 11 等终端探测序列。
 
-### 原生运行与测试 <PlatformSupport showArch={true} systems={{ macos: { arm64: "full" }, linux: { x86_64: "full" }, windows: { x86_64: "full" } }} />
+### 原生运行与六平台交叉编译
 
 ```sh
 mio version
@@ -66,12 +78,20 @@ mio build Hello.mio -o Hello-native
 mio build Hello.mio -o Hello.mochi --emit=mochi
 mio run Hello.mio -- one two
 mio test ./tests --format=json
+
+# 六平台交叉编译可执行文件（须在对应目标系统运行）
+mio build Hello.mio --target=linux-amd64 -o hello-linux-amd64
+mio build Hello.mio --target=linux-arm64 -o hello-linux-arm64
+mio build Hello.mio --target=darwin-arm64 -o hello-darwin-arm64
+mio build Hello.mio --target=darwin-amd64 -o hello-darwin-amd64
+mio build Hello.mio --target=windows-amd64 -o hello-windows-amd64.exe
+mio build Hello.mio --target=windows-arm64 -o hello-windows-arm64.exe
 ```
 
-`mio build` 默认使用当前宿主目标。使用 `--target=linux-amd64` 或 `--target=windows-amd64` 可以输出其他目标的可执行文件，应在对应系统运行。Windows 可将输出名设为 `Hello.exe`。三平台正式归档均已通过 `run`、`exec` 和 `test` 烟测；编译出来的原生程序若因除零或数组越界退出，本机 macOS ARM64 测试中得到退出码 1，未收到错误文本。
+`mio build` 默认使用当前宿主目标。交叉编译仅代表可执行文件生成，不同目标的线程、Reactor、C ABI 与共享库支持边界见 [六平台统一能力矩阵](/docs/v2.2/development#六平台统一能力矩阵)。
 
 ### 开发边界
 
 CLI 由编译前端、原生构建流程、字节码工具、测试运行器和语言服务器等组件组成。有关实现结构、完整自举与版本验证的技术细节，请阅读 [自托管工具链](/docs/v2.2/tooling/selfhost) 和 [验证与来源](/docs/v2.2/tooling/verification)。
 
-来源：[`selfhost/cli/main.mio`](https://github.com/mio-kobo/mio/blob/74e461b2985886160a285c7104d2a41090d0f548/selfhost/cli/main.mio)。
+来源：`selfhost/cli/main.mio`、`selfhost/usage/usage.mio`（`86d3e4a759b8190a0584c420d26557b45acb395f`）。

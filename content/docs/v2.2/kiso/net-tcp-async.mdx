@@ -1,19 +1,102 @@
 ---
 title: kiso/net/tcp_async · 非阻塞 IPv4 TCP
-description: Mio V2.2 配合 kiso/reactor 使用的非阻塞 IPv4 TCP 客户端与服务端接口。
+description: Mio V2.2 覆盖全六平台的非阻塞 IPv4 TCP 原语、部分读写与连接完成流程。
 ---
 
-## 概览 <FeatureBadge status="new" since="2.2" /> <PlatformSupport showArch={true} systems={{ linux: { x86_64: "full", arm64: "full" }, macos: { arm64: "full", x86_64: "full" }, windows: { x86_64: "unsupported", arm64: "unsupported" } }} />
+## 概览 <FeatureBadge status="new" since="2.2" /> <PlatformSupport showArch={true} systems={{ linux: { x86_64: "full", arm64: "full" }, macos: { arm64: "full", x86_64: "full" }, windows: { x86_64: "full", arm64: "full" } }} />
 
-`yobu "kiso/net/tcp_async";` 提供非阻塞 IPv4 TCP 套接字操作，通常与 [`kiso/reactor`](/docs/v2.2/kiso/reactor) 配合使用，复用 `kiso/net/tcp` 中的 `IPv4Address`。
+`yobu "kiso/net/tcp_async";` 提供非阻塞 IPv4 TCP 套接字原语，已在**全部六个原生 AOT 目标**上实现并通过验证（`linux-amd64`、`linux-arm64`、`darwin-arm64`、`darwin-amd64`、`windows-amd64`、`windows-arm64`）。该模块通常与 Linux / macOS 的 [`kiso/reactor`](/docs/v2.2/kiso/reactor) 配合使用，并复用 `kiso/net/tcp` 的 `IPv4Address`。
+
+## 核心契约
+
+- **绝不阻塞**：所有调用立即返回；当内核返回 `EAGAIN` / `EWOULDBLOCK` 或 `EINPROGRESS` 时，结果中的 `pending` 为 `hai`，且 `error` 为 `mu`（三者 `pending`、`eof`、`error` 互斥）。
+- **精确部分进度**：`read` / `write` 返回实际传输字节数 `count`（`0 <= count <= length`），不提供隐藏循环的 `write_all`；调用方应从 `offset + count` 恢复写入。
+- **句柄所有权**：仅当调用成功返回 `listener` / `connection` 时由调用方负责 `close` / `close_listener`；其余错误路径均已在内部释放底层句柄，重复关闭安全返回 `AsyncError.Closed()`。
 
 ## 主要类型与函数
 
-- 句柄类型：`AsyncConnection`、`AsyncListener`；错误枚举 `AsyncError`。
-- `listen(address: tcp.IPv4Address, backlog: int64) -> ListenResult`：创建非阻塞监听套接字。
-- `accept(listener: AsyncListener) -> AcceptResult`：非阻塞接收新连接。
-- `connect(address: tcp.IPv4Address) -> ConnectResult`：发起非阻塞连接。
-- `finish_connect(connection: AsyncConnection) -> UnitResult`：在可写就绪后确认连接是否建立成功。
-- `read(connection: AsyncConnection, destination: []uint8, offset: int64, length: int64) -> ReadResult`：非阻塞读取数据到字节切片。
-- `write(connection: AsyncConnection, source: []uint8, offset: int64, length: int64) -> WriteResult`：非阻塞写入字节切片。
-- `close(connection: AsyncConnection) -> UnitResult` / `close_listener(listener: AsyncListener) -> UnitResult`：关闭连接或监听套接字。
+- 错误枚举 `AsyncError`：`InvalidArgument`、`Closed`、`TimedOut`、`ConnectionRefused`、`ConnectionReset`、`AddressInUse`、`PermissionDenied`、`Other(string)`。
+- 句柄与结果：`AsyncConnection { handle: resource; }`、`AsyncListener { handle: resource; }`、`ListenResult`、`ConnectResult`、`AcceptResult`、`ReadResult { count: int64; eof: bool; pending: bool; error: AsyncError?; }`、`WriteResult { count: int64; pending: bool; error: AsyncError?; }`、`UnitResult { pending: bool; error: AsyncError?; }`。
+- `listen(address: tcp.IPv4Address, backlog: int64) -> ListenResult`
+- `accept(listener: AsyncListener) -> AcceptResult`
+- `connect(address: tcp.IPv4Address) -> ConnectResult`：若返回 `pending == hai`，须在可写就绪后调用 `finish_connect` 确认连接结果。
+- `finish_connect(connection: AsyncConnection) -> UnitResult`：检查非阻塞连接是否完成；若仍未完成返回 `pending == hai`，若连接失败则自动关闭句柄并返回错误。
+- `read(connection: AsyncConnection, destination: []uint8, offset: int64, length: int64) -> ReadResult`
+- `write(connection: AsyncConnection, source: []uint8, offset: int64, length: int64) -> WriteResult`
+- `close(connection: AsyncConnection) -> UnitResult` / `close_listener(listener: AsyncListener) -> UnitResult`
+
+## 完整示例
+
+### 1. 非阻塞 TCP Echo Server（配合 Reactor）
+
+```mio title="AsyncEchoServer.mio" no-run
+yobu "kiso/net/tcp";
+yobu "kiso/net/tcp_async";
+yobu "kiso/reactor";
+
+waza run_echo_server() -> unit {
+    kaku opened = reactor.open();
+    kaku r = opened.reactor;
+    moshi (r != mu) {
+        kaku listened = tcp_async.listen(tcp.ipv4(uint8(127), uint8(0), uint8(0), uint8(1), 18082), 16);
+        kaku listener = listened.listener;
+        moshi (listener != mu) {
+            kaku sub = reactor.submit(r, listener.handle, reactor.readable);
+            kaku op = sub.operation;
+            moshi (op != mu) {
+                kaku pol = reactor.poll(r, 50, 16);
+                moshi (pol.error == mu && len(pol.events) > 0) {
+                    kaku acc = tcp_async.accept(listener);
+                    kaku conn = acc.connection;
+                    moshi (conn != mu) {
+                        kaku buf: []uint8 = [uint8(0), uint8(0), uint8(0), uint8(0)];
+                        kaku rd = tcp_async.read(conn, buf, 0, 4);
+                        moshi (rd.error == mu && !rd.pending && rd.count > 0) {
+                            tcp_async.write(conn, buf, 0, rd.count);
+                        }
+                        tcp_async.close(conn);
+                    }
+                }
+                reactor.cancel(r, op, listener.handle);
+            }
+            tcp_async.close_listener(listener);
+        }
+        reactor.close(r);
+    }
+}
+
+run_echo_server();
+```
+
+### 2. 非阻塞 TCP Client（含 `finish_connect` 流程）
+
+```mio title="AsyncTcpClient.mio" no-run
+yobu "kiso/net/tcp";
+yobu "kiso/net/tcp_async";
+yobu "kiso/string";
+
+waza run_client() -> unit {
+    kaku conn_res = tcp_async.connect(tcp.ipv4(uint8(127), uint8(0), uint8(0), uint8(1), 18082));
+    kaku conn = conn_res.connection;
+    moshi (conn != mu) {
+        kaku ready = !conn_res.pending;
+        aida (!ready) {
+            kaku fin = tcp_async.finish_connect(conn);
+            moshi (fin.error != mu) {
+                chant("connect failed");
+                nukeru;
+            }
+            moshi (!fin.pending) {
+                ready = hai;
+            }
+        }
+        moshi (ready) {
+            kaku msg = string.to_bytes("ping");
+            tcp_async.write(conn, msg, 0, len(msg));
+        }
+        tcp_async.close(conn);
+    }
+}
+
+run_client();
+```

@@ -1,11 +1,11 @@
 ---
-title: Native AOT · 从 V2.0 后端到 V2.1 工具链
-description: 区分 V2.0 Mochi VM、Go AOT、M18 自编译与 V2.1 纯 Mio 源码到 Native 管线。
+title: Native AOT · 从 V2.0 后端到 V2.2 六平台管线
+description: 区分 V2.0 Mochi VM、Go AOT、M18 自编译与 V2.2 六平台纯 Mio 源码到 Native 管线。
 ---
 
 ## V2.2 增加了什么 <FeatureBadge status="updated" since="2.2" /> <PlatformSupport showArch={true} systems={{ macos: { arm64: "full", x86_64: "full" }, linux: { x86_64: "full", arm64: "full" }, windows: { x86_64: "full", arm64: "full" } }} />
 
-在 V2.1 三平台管线的基础上，V2.2 将 Native AOT 扩展到**六个目标平台**，并新增共享库生成与原生链接支持：
+在 V2.1 三平台管线的基础上，V2.2 将 Native AOT 扩展到**六个目标平台**，并新增共享库生成与原生链接支持（各平台实际支持边界以 [六平台统一能力矩阵](/docs/v2.2/development#六平台统一能力矩阵) 为准，可执行文件生成不代表线程、Reactor 与 FFI 能力完全一致）：
 
 - **六平台目标**：Mach-O（`darwin-arm64`、`darwin-amd64`）、ELF（`linux-amd64`、`linux-arm64`）与 PE32+（`windows-amd64`、`windows-arm64`）。
 - **共享库与原生链接**：`kiso/aot/elfdso`、`elfdyn`、`elfrel` 实现纯 Mio ELF64 `ET_DYN` 链接器（`--shared --linker native`）；`kiso/aot/macho/dylib.mio` 与 `kiso/aot/lower/dylib.mio` 支持 macOS ARM64 `.dylib` 导出。

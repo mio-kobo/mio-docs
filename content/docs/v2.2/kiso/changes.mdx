@@ -29,14 +29,14 @@ description: Mio V2.2 与 V2.1 新增的公开函数、内部工具包与原有�
 
 ## V2.1 既有增量记录（沿用）
 
-### kiso/string：`trim_space` <FeatureBadge status="new" since="2.1" />
+### kiso/string：`trim_space`
 
 签名：`trim_space(value: string) -> string`，从 UTF-8 文本两端移除 ASCII 空白及部分 Unicode 空白码点。
 
-### kiso/fs：`is_character_device` <FeatureBadge status="new" since="2.1" />
+### kiso/fs：`is_character_device`
 
 签名：`is_character_device(path: string) -> bool`，通过扩展的 NativeFS stat 状态判断字符设备。
 
-### kiso/math：`fail` <FeatureBadge status="new" since="2.1" />
+### kiso/math：`fail`
 
 签名：`fail(message: string) -> unit`，封装运行时失败通道，用于输出结构化 stderr 诊断后终止。

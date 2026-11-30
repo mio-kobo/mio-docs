@@ -1,38 +1,84 @@
 ---
 title: kiso/thread · 原生线程与通道
-description: Mio V2.2 的原生线程启动、汇合与 MPMC 零拷贝通道（当前支持 linux-amd64）。
+description: Mio V2.2 的原生线程启动、汇合与 MPMC 零拷贝通道（支持 linux-amd64 与 darwin-arm64）。
 ---
 
-## 概览 <FeatureBadge status="new" since="2.2" /> <PlatformSupport showArch={true} systems={{ linux: { x86_64: "full" }, macos: { arm64: "unsupported", x86_64: "unsupported" }, windows: { x86_64: "unsupported", arm64: "unsupported" } }} />
+## 概览 <FeatureBadge status="new" since="2.2" /> <PlatformSupport showArch={true} systems={{ linux: { x86_64: "full", arm64: "unsupported" }, macos: { arm64: "full", x86_64: "unsupported" }, windows: { x86_64: "unsupported", arm64: "unsupported" } }} />
 
-`yobu "kiso/thread";` 提供原生线程启动、汇合与有界多生产者多消费者通道 `Channel<T>`。该模块当前仅在 `linux-amd64` 上可用；其余五个原生目标会在编译期或运行期 fail-closed 拒绝，不会静默回退到单线程执行。
+`yobu "kiso/thread";` 提供原生线程启动、汇合与有界多生产者多消费者（MPMC）通道 `Channel<T>`。在 `Mio-2.2.0`（`86d3e4a`）中，该模块在 **`linux-amd64`** 与 **`darwin-arm64`** 上可用；`linux-arm64`、`darwin-amd64`、`windows-amd64` 与 `windows-arm64` 会在编译期或运行期 fail-closed 拒绝，不会静默回退到单线程执行。
 
 ## 主要接口
 
 ### 线程生命周期
 
-- `start(entry: () -> int64) -> int64`：启动新线程执行无参入口函数，返回线程句柄或负错误码。
-- `join(handle: int64) -> int64`：等待线程结束并返回其 `int64` 退出值。
-- `join_checked(handle: int64) -> JoinResult`：返回带错误状态的结构化汇合结果。
+- `start(entry: () -> int64) -> int64`：启动新线程执行无参入口函数。成功时返回正整数句柄；失败时返回负 errno（`-11` 表示存活且未 `join` 的线程数达上限，`-12` 表示运行时内存不足）。
+- `join(handle: int64) -> int64`：等待线程结束并返回其 `int64` 退出值。无效、已失效、正在被其他线程并发 `join` 或自 `join` 的句柄均返回 `-22`。
+- `join_checked(handle: int64) -> JoinResult`：返回 `JoinResult { ok: bool; value: int64; }`，用于区分真正的 `join` 错误（`ok == iie`、`value == 0`）与工作线程正常返回 `-22` 的情况。
 
-### 有界通道 `Channel<T>`
+### 有界 MPMC 通道 `Channel<T>`
 
-- `channel_new<T>(capacity: int64, filler: T) -> Channel<T>` / `channel_new_checked<T>(...) -> ChannelResult<T>`：创建指定容量的通道。
-- `send<T>(channel: Channel<T>, value: T) -> SendResult<T>`：发送值（推荐配合 `yuzuru` 零拷贝移交所有权）；若通道已关闭，通过 `SendResult.back` 将值归还发送方。
-- `receive<T>(channel: Channel<T>) -> Received<T>`：阻塞接收，直到获取元素或通道关闭且排空。
-- `close<T>(channel: Channel<T>) -> int64`：关闭通道并唤醒所有阻塞发送/接收方。
-- `destroy<T>(channel: Channel<T>) -> int64`：释放通道底层控制块。
+通道底层由**离堆 8 字原子控制块**（GC 不扫描）与普通 Mio 数组 `ring: []T` 组成：发送时通过 `yuzuru` 零拷贝移交对象图所有权，通道内元素始终保持为 GC 可追踪的常规堆引用。
 
-```mio title="ChannelDemo.mio" no-run
+- `channel_new<T>(capacity: int64, filler: T) -> Channel<T>`：创建指定容量（`< 1` 时自动夹紧为 `1`）的通道，`filler` 用于在取出或销毁时清空槽位避免滞留引用。分配失败时返回不可用通道，推荐使用下方的 `channel_new_checked`。
+- `channel_new_checked<T>(capacity: int64, filler: T) -> ChannelResult<T>`：返回 `ChannelResult<T> { channel: Channel<T>?; error: int64; }`；成功时 `error == 0`，失败时 `channel == mu` 且 `error` 为负 errno（例如 Darwin ARM64 控制块池耗尽时为 `-12`）。
+- `send<T>(channel: Channel<T>, value: T) -> SendResult<T>`：阻塞发送元素（配合 `yuzuru` 零拷贝移交所有权）。返回 `SendResult<T> { sent: bool; back: T; }`；若通道已关闭或不可用，`sent == iie` 且通过 `back` 将原对象图完整退回发送方。
+- `receive<T>(channel: Channel<T>) -> Received<T>`：阻塞接收元素，返回 `Received<T> { item: T; closed: bool; }`；当通道已关闭且队列排空时返回 `closed == hai`（`item` 为 `filler`）。
+- `close<T>(channel: Channel<T>) -> int64`：关闭通道、拒绝后续写入并唤醒所有等待者；已入队元素仍可被 `receive` 排空。
+- `destroy<T>(channel: Channel<T>) -> int64`：关闭通道并立即以 `filler` 清空尚未消费的槽位，唤醒所有等待者（可多次安全调用）。
+
+## 平台差异与资源上限
+
+| 平台 | 实现机制 | 已知约束与上限 |
+| --- | --- | --- |
+| `linux-amd64` | 原始 `clone`（无 libc）、`arch_prctl` TLS、`futex` 阻塞唤醒与 64 槽 1 MiB 线程栈池 | 线程数与内核资源受限；不支持在启用 `= c` 动态链接的可执行文件或 `.so` 中同时使用 OS 线程 |
+| `darwin-arm64` | `pthread` 线程/键/互斥与条件变量桥接 | 进程生命周期内最多分配 **16,384** 个 Channel 控制块（`destroy` 后控制块保留至进程退出以防旧句柄悬空，耗尽后 `channel_new_checked` 返回 `-12`，已有通道继续可用） |
+
+## 完整示例
+
+### 1. MPMC Channel 与 `yuzuru` 所有权转移
+
+```mio title="ChannelTransferDemo.mio" no-run
 yobu "kiso/thread";
 
-kaku ch = thread.channel_new(4, [0]);
-kaku data = [10, 20, 30];
-kaku sent = thread.send(ch, yuzuru data);
-moshi (sent.sent) {
-    kaku got = thread.receive(ch);
-    moshi (got.ok) { chant(len(got.value)); }
+kaku created = thread.channel_new_checked[[]int64](4, [0]);
+moshi (created.error != 0 || created.channel == mu) {
+    chant("channel alloc failed");
+} sore {
+    kaku ch = created.channel;
+    kaku payload = [10, 20, 30];
+    kaku sent = thread.send[[]int64](ch, yuzuru payload);
+    moshi (sent.sent) {
+        kaku got = thread.receive[[]int64](ch);
+        moshi (!got.closed) {
+            chant(len(got.item));
+        }
+    } sore {
+        // 若发送失败，所有权通过 sent.back 归还
+        chant(len(sent.back));
+    }
+    thread.close[[]int64](ch);
+    thread.destroy[[]int64](ch);
 }
-thread.close(ch);
-thread.destroy(ch);
+```
+
+### 2. 原生线程启动与 `join_checked`
+
+```mio title="ThreadJoinDemo.mio" no-run
+yobu "kiso/thread";
+
+waza worker() -> int64 {
+    kaesu 42;
+}
+
+kaku handle = thread.start(worker);
+moshi (handle > 0) {
+    kaku joined = thread.join_checked(handle);
+    moshi (joined.ok) {
+        chant(joined.value);
+    } sore {
+        chant("join failed");
+    }
+} sore {
+    chant(handle);
+}
 ```

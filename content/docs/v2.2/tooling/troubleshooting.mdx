@@ -48,7 +48,7 @@ export MIO_BUNKO="$MIO_HOME/bunko"
 
 其中，`MIO_HOME` 必须替换成实际安装位置。
 
-### `E_BUNKO_ROOT` / `E_BUNKO_MISSING`：Bunko 根目录错误 <FeatureBadge status="updated" since="2.1.1" />
+### `E_BUNKO_ROOT` / `E_BUNKO_MISSING`：Bunko 根目录错误
 
 如果代码中出现导入错误，应先区分当前使用的是 Full（`v2.1.1+` 已内嵌标准库）还是 Core（需要外部 `bunko/`）：
 
@@ -152,7 +152,7 @@ Mio 文档网站在构建时为符合条件的 `mio` 代码块添加 Playground�
 
 `kiso/fs`、`kiso/io`、`kiso/os`、`kiso/net/tcp`、`kiso/testing` 等依赖宿主的模块没有包含在浏览器环境中。涉及这些模块的文档示例应在本地 CLI 环境执行。
 
-### CLI 本地化、颜色与选项报错（`E_OPTIONS`） <FeatureBadge status="new" since="2.1.2" />
+### CLI 本地化、颜色与选项报错（`E_OPTIONS`）
 
 - **`E_OPTIONS`**：检查参数是否使用了受支持的写法（例如 `--format=json`、`--theme=auto|dark|light`、`--lang=<locale>` 或 `--lang <locale>`）；`--` 之后的所有参数都会直接透传给用户程序，不会被 Mio 解析。
 - **语言未按预期切换**：按 `--lang` → `MIO_LANG` → `LANGUAGE` / `LC_ALL` / `LC_MESSAGES` / `LANG` → 系统首选项的顺序排查；不支持的地区会静默回退到 `en-US` 而不会阻塞启动。编译器底层类型诊断和标准库文件系统错误仍保留英文技术原文。

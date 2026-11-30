@@ -1,10 +1,9 @@
 ---
-featureBadge: new
 title: SHA-256 摘要
 description: V2.1 的 kiso/crypto/sha256：字节摘要与范围计算。
 ---
 
-## SHA-256 <FeatureBadge status="new" since="2.1" />
+## SHA-256
 
 SHA-256 用于生成固定的 256 位（32 字节）哈希摘要。`kiso/crypto/sha256` 提供一次性计算和分段计算接口。
 
@@ -57,4 +56,4 @@ chant(len(digest));
 
 源码测试包括空消息、`abc`、跨两个块的标准消息、百万个 `a`，以及上下文复用。这里的 SHA-256 是**无密钥摘要函数**，不是 HMAC、数字签名或加密算法。`Context` 中的公开数组用于计算内部常量，调用者不应随意修改。
 
-来源：[`sha256.mio`](https://github.com/mio-kobo/mio/blob/74e461b2985886160a285c7104d2a41090d0f548/bunko/kiso/crypto/sha256/sha256.mio)、[`sha256_test.mio`](https://github.com/mio-kobo/mio/blob/74e461b2985886160a285c7104d2a41090d0f548/bunko/kiso/crypto/sha256/sha256_test.mio)。
+来源：[`sha256.mio`](https://github.com/mio-kobo/mio/blob/86d3e4a759b8190a0584c420d26557b45acb395f/bunko/kiso/crypto/sha256/sha256.mio)、[`sha256_test.mio`](https://github.com/mio-kobo/mio/blob/86d3e4a759b8190a0584c420d26557b45acb395f/bunko/kiso/crypto/sha256/sha256_test.mio)。

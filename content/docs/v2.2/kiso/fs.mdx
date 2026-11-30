@@ -1,5 +1,4 @@
 ---
-featureBadge: updated
 title: 文件系统
 description: Mio V2.1 文件系统标准库 kiso/fs，包含字符设备判断。
 ---
@@ -12,7 +11,7 @@ description: Mio V2.1 文件系统标准库 kiso/fs，包含字符设备判断�
 
 它借助宿主提供的文件系统能力执行操作。`File` 内部包含受信任的 `resource` 句柄，不是可以由 Mio 普通代码随意构造的操作系统指针。
 
-### is_character_device <FeatureBadge status="new" since="2.1" />
+### is_character_device
 
 文件读写与目录接口沿用 Mio V2.0。V2.1 新增 `is_character_device(path: string) -> bool`，用于通过宿主 NativeFS 状态判断路径是否为字符设备。布尔结果不包含详细错误信息，不应据此断言所有平台都有相同的设备类型语义。
 
