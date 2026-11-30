@@ -1,52 +1,95 @@
 ---
-title: 内存预算与压力观测
-description: M19c 的自适应预算、LOS、压力等级与快照边界。
+title: 内存预算、Arena 与压力观测
+description: Mio V2.2.0 Darwin ARM64 与 x86-64 的虚拟地址预留、页提交、Hard Cap/Goal 公式、LOS 管理与四级压力状态机。
 ---
 
-## 原生内存预算 <PlatformSupport showArch={true} systems={{ macos: { arm64: "partial" }, linux: { x86_64: "partial" }, windows: { x86_64: "partial" } }} />
+## 四类内存指标的严格区分 <FeatureBadge status="updated" since="2.2" /> <PlatformSupport showArch={true} systems={{ macos: { arm64: "partial", x86_64: "partial" }, linux: { x86_64: "partial", arm64: "partial" }, windows: { x86_64: "partial", arm64: "partial" } }} />
 
-M19c 把 Darwin ARM64 普通对象区、Side Metadata 与大对象映射的费用纳入有界管理。**对象占用上限、托管页预算、Reserved 和 RSS 并不是同一个数值。**
+分析 Mio 原生运行时内存时，必须区分以下四个概念，切勿混为一谈（`bunko/kiso/aot/lower/memory_runtime.mio`、`memory_policy.mio`）：
 
-### 关键概念
+| 指标名称 | 准确含义 | 是否等同 RSS |
+| --- | --- | :---: |
+| **Virtual Address Reservation (`Reserved`)** | 通过 `mmap` 向 OS 预留的连续虚拟地址空间（包含未提交的 `PROT_NONE` 后缀、Side Metadata 与 LOS 区间） | 否 |
+| **Committed Memory (`Committed`)** | 已通过 `mprotect` 开放读写权限的普通 Arena 页与活跃 LOS 完整映射之和，是保守的**托管页费用上界** | 否 |
+| **Managed Heap Usage (`Occupied`)** | 当前尚未回收的活跃托管对象总跨度（含 16 B 对象头与对齐填充） | 否 |
+| **RSS (Resident Set Size)** | 操作系统实际驻留的物理内存，除托管堆外还包含可执行代码段、线程栈、内核页表与非托管分配 | 是（OS 视角） |
 
-| 名称 | 含义 |
-| --- | --- |
-| `Occupied` | 尚未回收的对象跨度，包含头部与对齐 |
-| `Reserved` | Arena、Side Metadata、固定元数据及 LOS 映射预留的虚拟范围 |
-| `Committed` | 已开放普通页与 LOS 完整映射的保守**托管页费用上界**，不是精确 RSS |
-| `Goal` | 用于回收或增长判断的软目标，可调整和收缩 |
-| `Hard Cap` | 托管内存费用的硬上限，包含相关元数据 |
-| `RSS` | 操作系统观测的进程驻留量，仍包含栈、代码等非托管部分 |
+---
 
-当前 Darwin 原生对象区上限仍以实现记录中的最大 **1 GiB** 约束。默认托管 Hard Cap 按 `3 × round_page(object_capacity) + 64 KiB` 估算；显式 Hard Cap 需要反推出页对齐对象容量。
+## Darwin ARM64 Arena 与 LOS 内存结构
 
-### 页开放与扩展
+在 `darwin-arm64`（`generational-v1`）下，普通托管堆与侧元数据（Side Metadata）采用固定虚拟布局，大对象（`>= 128 KiB`）则采用独立 `mmap` 映射：
 
-系统先预留地址范围，仅开放至多 1 MiB 的初始对象区前缀。未开放后缀使用 `PROT_NONE`；增长时按 Darwin ARM64 的 16 KiB 页粒度调用 `mprotect`。地址不因扩展而移动。
+```mermaid
+flowchart TB
+    subgraph ARENA["Darwin ARM64 普通 Arena 虚拟地址空间 (16 KiB 页对齐)"]
+        direction LR
+        P1["初始提交前缀<br/>min(capacity, 1 MiB)<br/>(RW 已开放)"] --> P2["按需扩展区<br/>mprotect(..., 16 KiB 页)<br/>(高水位不自动收缩)"] --> P3["未开放后缀<br/>PROT_NONE 保护<br/>(直至 Max 1 GiB)"] --> P4["Side Metadata 区<br/>side(header) = end + header - origin"]
+    end
 
-已开放的普通 Arena 高水位页目前不会随着软目标收缩自动归还；死亡的 LOS 映射则通过有界同步释放路径尝试回收。
+    subgraph LOS["Large Object Space (对象跨度 &gt;= 131072 B)"]
+        L1["独立 mmap 映射 1<br/>(16 KiB 页对齐; side = header - 16)"]
+        L2["独立 mmap 映射 2<br/>(死亡后由 los_prune 每次最多 munmap 8 个)"]
+    end
+```
 
-### 自动预算
+### 1. Arena 生命周期与页管理
+1. **虚拟预留**：启动时一次性预留完整 Arena 虚拟地址范围（最大受 `runtime_max_heap_bytes` 限制），确保非移动式对象地址终身稳定。
+2. **初始页提交**：仅对前缀 `min(capacity, 1 MiB)` 开放读写权限；其余后缀保持 `PROT_NONE`（不消耗物理页）。
+3. **页扩展**：分配耗尽已提交前缀时，按 Darwin ARM64 **`16384` B（`16 KiB`）** 硬件页粒度调用 `mprotect` 向上提交新页。
+4. **页回收边界**：普通 Arena 已开放的高水位页**不会**随 `Goal` 收缩而自动 `mprotect(PROT_NONE)` 或 `munmap` 归还 OS；只有死亡的 LOS 映射会由 `los_prune` 同步调用 `munmap` 释放（每次普通 GC 最多 **`8`** 个）。
+5. **空闲链表**：普通区使用 **`39` 级尺寸分类空闲链表**（`free_class_count = 39`）管理已回收槽位。
 
-源码包含自动预算候选：读取物理内存与相关进程软限制，先为非托管部分预留余量，再在请求最大容量和预算候选之间取更保守的值。查询失败时使用保守的内部候选值。
+---
 
-公开在 `kiso/aot/lower` 的 `compile_with_adaptive_heap` 和 `compile_with_memory_budget` 是**编译器开发接口**，并没有新增稳定的用户 CLI `--heap-max` 选项。详见 [AOT Lowering 接口](/docs/v2.2/kiso/aot-lower)。
+## 核心常量与计算公式（源码溯源）
 
-### 内存压力状态
+以下常量与公式均直接提取自 `bunko/kiso/aot/lower/memory_runtime.mio`、`memory_policy.mio` 与 `large_objects.mio`（`Mio-2.2.0` 提交 `86d3e4a7`）：
 
-| 内部等级 | 数值 | 含义 |
+| 项目 | 源码值 / 计算公式 | 说明 |
 | --- | --- | --- |
-| `Normal` | `0` | 当前指标未触发较高等级 |
-| `Elevated` | `1` | 压力相对升高 |
-| `High` | `2` | 压力较大 |
-| `Critical` | `3` | 压力判定非常高，需要谨慎处理 |
+| **默认托管堆** (`runtime_default_heap_bytes`) | `134217728` B（`128 MiB`） | 未显式指定容量时的默认上限 |
+| **最大托管堆** (`runtime_max_heap_bytes`) | `1073741824` B（`1 GiB`） | Darwin ARM64 单 Arena 硬上限 |
+| **固定元数据** (`runtime_metadata_bytes`) | `3072` B | 头部/控制块保留元数据字节数 |
+| **页大小** | `16384` B（`16 KiB`） | Darwin ARM64 页对齐粒度 |
+| **LOS 阈值** (`default_los_threshold`) | `131072` B（`128 KiB`） | 对象总跨度（含头与对齐）达到此值即走独立 `mmap` |
+| **普通对象 Side Metadata 地址** | `side(header) = end + header - origin` | `origin` 为 Arena 起始，`end` 为 Arena 结束 |
+| **LOS 对象 Side Metadata 地址** | `side(header) = header - 16` | LOS 元数据紧贴在对象头前 `16 B` |
+| **自动容量估算** (`autocap`) | `min(req, (hw_memsize - 256 MiB) / 12, (rlimit - 64 KiB) / 6)` | 系统查询失败时回退至 `16 MiB` 保守值 |
+| **托管硬上限** (`HardCap`) | `3 * round_page(object_capacity) + 64 KiB` | 含对象区、Side Metadata 与固定余量的总上界 |
+| **动态 GC 目标** (`Goal`) | `min(object_limit, max(1 MiB, 2 * occupied + req_span + min(rate / 20, object_limit / 4)))` | 结合当前占用、本次请求与分配速率动态调整触发点 |
 
-策略综合对象占用率、页费用、分配速率、低回收效率与可用的系统压力信号（`kern.memorystatus_vm_pressure_level`）。等级升级可以立即发布，回落需要三个独立采样周期；系统压力信号不可用时应标明未知，不能自动当作 Normal。
+> **编译器开发接口说明**：`kiso/aot/lower` 暴露的 `compile_with_adaptive_heap` 与 `compile_with_memory_budget` 属于内部编译器接口，普通用户 CLI 并未承诺 `--heap-max` 公开选项。
 
-M19c 开发记录中的只读 `memory.snapshot` 拷贝八个 64 位字段：压力等级、原因、已占用、已提交、限制、分配速率、GC 活动与序号。**这是原生运行时内部观测协议，不是普通 Mio 应用可任意导入的公开标准库函数。** 旧单线程快照约定本身没有多线程原子操作和内存屏障保证，应用层不应自行通过原始地址读取这些内部字段。
+---
 
-### 和用户三档模式的区别
+## 四级内存压力状态机与 `memory.snapshot`
 
-`Normal / Elevated / High / Critical` 是内部压力状态，不等于 `High / Balanced / Low` GC 用户配置。M19f 的三档自动调优仍属于后续阶段，不能在文档中提供虚构的运行参数或优化效果数据。
+### 1. 压力等级与阈值
 
-来源（`Mio-2.2.0` 提交 `86d3e4a759b8190a0584c420d26557b45acb395f`）：`benchmarks/native-gc/M19c.md` 与 `benchmarks/native-gc/m19c-acceptance.json`。
+| 等级名称 | 数值 | 触发比例阈值 | 状态切换规则 |
+| --- | :---: | :---: | --- |
+| `Normal` | `0` | `< 70%` | 需连续 **3 个独立采样周期** 低于阈值方可从高等级回落 |
+| `Elevated` | `1` | `>= 70%` | 命中条件时**立即升级** |
+| `High` | `2` | `>= 85%` | 命中条件时**立即升级** |
+| `Critical` | `3` | `>= 95%` | 命中条件时**立即升级** |
+
+- **压力原因位掩码 (`pressure_reasons`)**：包含 `1` / `2` / `4` / `8` / `16` 五类内部原因标志（分别对应占用率、页费用、分配速率、低回收效率与 OS 压力信号）。
+- **OS 压力信号节流**：在 Darwin ARM64 上，Runtime 使用硬件计数器 `CNTVCT_EL0` 以 **`1/16` 秒** 为间隔节流查询 `kern.memorystatus_vm_pressure_level`；若系统信号不可用，不可静默伪装为 `Normal`。
+- **与公开配置的区别**：`Normal / Elevated / High / Critical` 是内部观测状态，**不等于**规划中尚未实施的 `M19f` 用户三档模式（`High / Balanced / Low`）。
+
+### 2. `memory.snapshot` 协议边界
+
+Runtime 内部的 `memory.snapshot` 结构体由 **8 个 `uint64` 字段**顺序组成（压力等级、原因、已占用、已提交、限制、分配速率、GC 活动与序号）。该结构体在写入与读取时**不使用原子操作或内存屏障**，仅限单线程或内部诊断读取，非线程安全。
+
+---
+
+## 跨平台内存管理差异
+
+| 平台 | 虚拟地址预留与元数据 | 初始 GC 阈值与分配器 |
+| --- | --- | --- |
+| **`darwin-arm64`** (`generational-v1`) | `128 MiB` 默认 / `1 GiB` 最大 Arena + Side Metadata + 128 KiB LOS | 动态 `Goal` 公式 + `39` 级空闲链表 + `los_prune`（每次最多 `8` 次 `munmap`） |
+| **`linux-amd64`** (`x64-marksweep-v1`) | `bunko/kiso/aot/lowerlinux/gc.mio` 实际预留 **`8589934592` B（`8 GiB`）** 堆空间（注：源码第 26 行注释误写为 `1 GiB`）+ **`536870912` B（`512 MiB`）** 标记栈 | 初始 GC 触发阈值 **`33554432` B（`32 MiB`）** + `66` 级空闲链表（16–512 B + 大对象链表）+ 多线程每线程 `24..56 B` 缓存 |
+| **`darwin-amd64` / `windows-amd64`** | 分别复用 `lowerlinux` 与 `lowerwinrt` 的 `x64-marksweep-v1` 布局 | 单线程 Mark-Sweep（`windows-amd64` 主路径偏向标量与无状态 DLL） |
+
+**源码引用（`Mio-2.2.0` 提交 `86d3e4a759b8190a0584c420d26557b45acb395f`）**：`bunko/kiso/aot/lower/memory_runtime.mio`、`bunko/kiso/aot/lower/memory_policy.mio`、`bunko/kiso/aot/lower/large_objects.mio`、`bunko/kiso/aot/lowerlinux/gc.mio`、`benchmarks/native-gc/M19c.md`、`benchmarks/native-gc/m19c-acceptance.json`。

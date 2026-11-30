@@ -1,4 +1,4 @@
 {
   "title": "内部实现 · V2.2",
-  "pages": ["index", "gc", "mochi", "native-aot", "memory-policy"]
+  "pages": ["index", "mochi", "native-aot", "gc", "memory-policy"]
 }

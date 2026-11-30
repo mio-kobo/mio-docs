@@ -1,188 +1,193 @@
 ---
-title: Mochi 格式与 VM（v14 / v16）
-description: V2.0 Go VM 的 Mochi v14 格式与 V2.1 纯 Mio v15、v16 扩展的兼容性边界。
+title: Mochi 格式与指令集（v1–v16）
+description: Mio V2.2.0 的 Mochi 二进制容器结构、67 条 Opcode 全表、v15/v16 类型元数据与多端兼容性边界。
 ---
 
-## V2.1 的 Mochi 格式变化
+## Mochi 在 V2.2 编译管线中的职责 <FeatureBadge status="updated" since="2.2" />
 
-Mochi 是 Mio 的中间字节码格式。V2.1 的纯 Mio 编译器将它用于源码前端与原生代码生成之间的交接，并增加了两项元数据：
+Mochi 是 Mio 的大端序二进制中间表示。在 V2.2.0 中，Mochi 承担两项明确分工：
 
-| 版本 | 新增指令 | 作用 |
-| --- | --- | --- |
-| v15 | `OP_TYPE_CONSTRAINT = 66` | 携带字段结果的类型表示约束，不是运行时转换 |
-| v16 | `OP_CALL_TYPED = 67` | 为间接调用明确标注返回形状，辅助类型和栈分析 |
+1. **纯 Mio 编译器前后端交接格式**：`selfhost/frontend/compiler.mio` 完成词法、语法与语义分析后，`selfhost/codegen/compiler.mio`（`compile_native_modules`，`typed = hai`）在内存中调用 `encode_layout_version(..., 16)` 生成 **Mochi v16** 字节流，随即由 `bunko/kiso/encoding/mochi/decode.mio` 解码并送入 Native Lowering。常规 `mio build` 不强制落盘 `.mochi` 文件，也**并非所有原生代码的运行时执行格式**（原生产物运行的是原生机器码，而非解释执行 Mochi）。
+2. **参考 VM 与 WASM 交换容器**：通过 `--emit=mochi` 或 Go CLI（`cmd/mio/main.go`）可导出 `.mochi` 文件，供 Go 参考 VM（`internal/vm/vm.go`）或反汇编器（`selfhost/disasm/disasm.mio`）使用。
 
-v2.1.0 的 Native 与 Web 参考解码器支持 v16；v2.0.0 的 Go 解码器以 **v14** 为上限。生成新版 Mochi 后，不应将文件交给旧 Go VM、反汇编器或 AOT 工具并假设兼容。`Mochi v16` 是格式版本，和 `Mio V2.1` 的语言版本不是同一概念。
+```mermaid
+flowchart LR
+    S["Mio 源码 (.mio)"] --> FE["Pure Mio Frontend<br/>(selfhost/frontend)"]
+    FE --> CG["Codegen<br/>(selfhost/codegen/compiler.mio)"]
+    CG -- "typed = hai (v16)" --> MEM["内存 Mochi v16 布局"]
+    CG -- "encode_layout() 默认" --> V14["Mochi v14 兼容布局"]
+    MEM --> DEC_MIO["Pure Mio Decoder<br/>(bunko/kiso/encoding/mochi/decode.mio)"]
+    DEC_MIO --> AOT["Native Lowering<br/>(bunko/kiso/aot/lower*)"]
+    MEM -. "--emit=mochi" .-> FILE[".mochi 容器文件"]
+    FILE --> DEC_GO["Go Decoder & VM<br/>(internal/mochi, internal/vm: v1..v16)"]
+    FILE --> WASM["WASM Playground<br/>(cmd/mio-wasm: v1..v16, 无宿主 V06)"]
+```
 
-以下主体保留 **Mio v2.0.0 的 Mochi v14 格式与 Go VM 参考**（历史源码记录为 `0ce04dd06c6c6e4e26f55a2c0b4ffb23aa942a0a`）。其数据格式、版本门槛和指令说明应按旧工具理解；Go AOT 与纯 Mio Native AOT 的边界见 [Native AOT](/docs/v2.2/internals/native-aot)。
+---
 
-## V2.0 的 v14 格式与 VM
+## Mochi 二进制格式结构
 
-Mochi 是 Mio 的二进制字节码容器。所有多字节整数使用大端字节序，文件不包含填充、校验和或尾随数据。
+所有多字节整数均采用**大端字节序（Big-Endian）**，容器内不包含对齐填充、校验和或尾部冗余字节（`internal/mochi/mochi.go`、`bunko/kiso/encoding/mochi/decode.mio`）。
 
-Mochi v14 增加受限数据复制转换指令。**旧 Go 解码器和 VM** 可以读取 Mochi v1 至 v14。`Version = 14` 是该实现支持上限；Go 编码器的 `encodedVersion` 按实际常量与指令选择输出版本，并非每次 build 都写 14。含 `OpDataConvert` 的程序写 v14。
-
-## 公共头部和主指令流
-
-| 字段 | 大小 | 说明 |
-| --- | ---: | --- |
-| 签名 | 5 字节 | ASCII `MOCHI` |
-| 版本 | `uint16` | `1` 至 `14` |
-| 常量数量 | `uint32` | 后续常量条目数 |
-| 常量表 | 可变 | 见下节 |
-| 全局槽位数量 | `uint32` | VM 启动时分配的槽位数 |
-| 主指令长度 | `uint32` | 指令字节数 |
-| 主指令 | 可变 | 编码后的 Opcode 与操作数 |
-
-Mochi v1 在主指令后结束。Mochi v2 至 v14 继续写入函数表。
-
-## 常量表
-
-每个常量以一个 `uint8` 类型标签开始：
-
-| 标签 | 数据 |
-| ---: | --- |
-| `1` | 一个按位保存的 `int64`，占 8 字节 |
-| `2` | `uint32` UTF-8 字节长度，随后是字符串数据 |
-| `3` | 一个 IEEE 754 binary64 位模式，占 8 字节，Mochi v3 及后续版本允许 |
-| `4` | 一个 IEEE 754 binary32 位模式，占 4 字节，Mochi v10 起允许 |
-| `5` / `8` | `int8` / `uint8` 位模式，占 1 字节，Mochi v11 起允许 |
-| `6` / `9` | `int16` / `uint16` 位模式，占 2 字节，Mochi v11 起允许 |
-| `7` / `10` | `int32` / `uint32` 位模式，占 4 字节，Mochi v11 起允许 |
-
-布尔值和 `mu` 不进入常量表，分别由 `OpTrue`、`OpFalse` 和 `OpNil` 产生。
-
-## Mochi v2 至 v14 函数表
-
-主指令后先写入 `uint32` 函数数量，每个函数依次包含：
+### 1. 头部与主指令流
 
 | 字段 | 大小 | 说明 |
 | --- | ---: | --- |
-| FunctionID | `uint16` | 从 0 开始，必须与函数表索引一致 |
-| 名称长度 | `uint16` | UTF-8 名称的字节数 |
-| 名称 | 可变 | 非空 UTF-8 文本 |
-| 参数数量 | `uint32` | 函数参数槽位数 |
-| 局部槽位数量 | `uint32` | 包含参数槽位，不能少于参数数量 |
-| 标志 | `uint8` | bit 0 表示函数返回值，其余位必须为 0 |
-| 捕获数量及捕获项 | 可变 | v9 起：`uint32` 数量，每项为 `uint8` 来源和 `uint32` 索引 |
-| 指令长度 | `uint32` | 函数指令字节数 |
-| 指令 | 可变 | 独立函数指令流 |
+| Magic Header | 5 字节 | 固定 ASCII 字符串 `"MOCHI"` |
+| Version | `uint16` | 格式版本号，当前合法范围 `1..16` |
+| Constant Count | `uint32` | 常量表条目数量 |
+| Constant Table | 可变 | 紧随其后的常量条目序列（见下表） |
+| Global Slots | `uint32` | 全局变量槽位数量 |
+| Main Instructions Length | `uint32` | 主指令流字节长度 |
+| Main Instructions | 可变 | 编码后的主入口 Opcode 与操作数 |
 
-## Opcode
+> Mochi v1 在主指令流结束；自 **v2** 起在主指令流后追加函数表。
 
-Opcode 占 1 字节。表中的 `u16` 操作数使用大端字节序，`u8` 操作数直接占一个字节。
+### 2. Constant Table（常量表）
 
-| 编号 | 名称 | 操作数 |
-| ---: | --- | --- |
-| 1 | `OpConstant` | 常量索引 `u16` |
-| 2 | `OpAdd` | 无 |
-| 3 | `OpPop` | 无 |
-| 4 | `OpSub` | 无 |
-| 5 | `OpMul` | 无 |
-| 6 | `OpDiv` | 无 |
-| 7 | `OpNeg` | 无 |
-| 8 | `OpTrue` | 无 |
-| 9 | `OpFalse` | 无 |
-| 10 | `OpNot` | 无 |
-| 11 | `OpEqual` | 无 |
-| 12 | `OpNotEqual` | 无 |
-| 13 | `OpLess` | 无 |
-| 14 | `OpLessEqual` | 无 |
-| 15 | `OpGreater` | 无 |
-| 16 | `OpGreaterEqual` | 无 |
-| 17 | `OpJump` | 目标字节偏移 `u16` |
-| 18 | `OpJumpIfFalse` | 目标字节偏移 `u16` |
-| 19 | `OpSetGlobal` | 全局槽位 `u16` |
-| 20 | `OpGetGlobal` | 全局槽位 `u16` |
-| 21 | `OpNil` | 无 |
-| 22 | `OpChant` | 无 |
-| 23 | `OpSetLocal` | 局部槽位 `u16` |
-| 24 | `OpGetLocal` | 局部槽位 `u16` |
-| 25 | `OpCall` | FunctionID `u16` |
-| 26 | `OpReturn` | 无 |
-| 27 | `OpReturnValue` | 无 |
-| 28 | `OpIntToFloat` | 无，Mochi v4 起允许 |
-| 29 | `OpFloatToInt` | 无，Mochi v4 起允许 |
-| 30 | `OpArray` | 元素数量 `u16`，Mochi v5 起允许 |
-| 31 | `OpIndex` | 无，Mochi v5 起允许 |
-| 32 | `OpLen` | 无，Mochi v6 起允许 |
-| 33 | `OpSetIndex` | 无，Mochi v6 起允许 |
-| 34 | `OpIsNil` | 无，Mochi v7 起允许 |
-| 35 | `OpSetNullableIndex` | 无，Mochi v7 起允许 |
-| 36 | `OpStruct` | 字段数量 `u16`，Mochi v8 起允许 |
-| 37 | `OpGetField` | 字段索引 `u16`，Mochi v8 起允许 |
-| 38 | `OpEnum` | 变体编号 `u16`、关联值数量 `u16`，Mochi v8 起允许 |
-| 39 | `OpEnumTag` | 无，Mochi v8 起允许 |
-| 40 | `OpGetEnumValue` | 关联值索引 `u16`，Mochi v8 起允许 |
-| 41 | `OpMap` | 无，Mochi v8 起允许 |
-| 42 | `OpMapGet` | 无，Mochi v8 起允许 |
-| 43 | `OpMapSet` | 无，Mochi v8 起允许 |
-| 44 | `OpFunction` | FunctionID `u16`，Mochi v8 起允许 |
-| 45 | `OpCallValue` | 实参数量 `u16`，Mochi v8 起允许 |
-| 46 | `OpClosure` | FunctionID `u16`，Mochi v9 起允许 |
-| 47 | `OpGetUpvalue` | Upvalue 索引 `u16`，Mochi v9 起允许 |
-| 48 | `OpSetUpvalue` | Upvalue 索引 `u16`，Mochi v9 起允许 |
-| 49 | `OpDefineLocal` | 局部槽位 `u16`，Mochi v9 起允许 |
-| 50 | `OpIntToFloat32` | 无，Mochi v10 起允许 |
-| 51 | `OpFloat32ToInt` | 无，Mochi v10 起允许 |
-| 52 | `OpFloat32ToFloat64` | 无，Mochi v10 起允许 |
-| 53 | `OpFloat64ToFloat32` | 无，Mochi v10 起允许 |
-| 54 | `OpMath` | 原语编号 `u8`、实参数量 `u8`，Mochi v10 起允许 |
-| 55 | `OpIntegerConvert` | 目标整数类型编号 `u8`，Mochi v11 起允许 |
-| 56 | `OpArrayTyped` | 元素数量 `u16`、元素描述符 `u8`，Mochi v12 起允许 |
-| 57 | `OpArrayMake` | 元素描述符 `u8`，Mochi v12 起允许 |
-| 58 | `OpArrayWithCapacity` | 元素描述符 `u8`，Mochi v12 起允许 |
-| 59 | `OpArrayPush` | 无，Mochi v12 起允许 |
-| 60 | `OpArrayCapacity` | 无，Mochi v12 起允许 |
-| 61 | `OpArrayReserve` | 无，Mochi v12 起允许 |
-| 62 | `OpArrayClone` | 无，Mochi v12 起允许 |
-| 63 | `OpArrayTruncate` | 无，Mochi v13 起允许 |
-| 64 | `OpArrayAppendAll` | 无，Mochi v13 起允许 |
-| 65 | `OpDataConvert` | 数据转换编号 `u8`，Mochi v14 起允许 |
+每个常量条目由 1 字节 `uint8` 类型标签（Tag）及其负载组成。布尔值（`OpTrue` / `OpFalse`）与 `mu`（`OpNil`）直接由指令产生，不写入常量表。
 
-Opcode 编号是 v1/v2 兼容面的一部分。未知 Opcode、截断操作数和跳入操作数字节的目标都会被拒绝。
+| 标签 (`uint8`) | 类型 | 负载长度与编码 | 引入版本 |
+| ---: | --- | --- | --- |
+| `1` | `int64` | 8 字节大端整数位模式 | v1 |
+| `2` | `string` | `uint32` UTF-8 字节长度 + 原始 UTF-8 字节 | v1 |
+| `3` | `float64` | 8 字节 IEEE 754 binary64 位模式 | v3 |
+| `4` | `float32` | 4 字节 IEEE 754 binary32 位模式 | v10 |
+| `5` / `8` | `int8` / `uint8` | 1 字节位模式 | v11 |
+| `6` / `9` | `int16` / `uint16` | 2 字节大端位模式 | v11 |
+| `7` / `10` | `int32` / `uint32` | 4 字节大端位模式 | v11 |
 
-## 验证限制
+### 3. Function Table、元数据与捕获变量（v2–v16）
 
-| 项目 | 上限 |
-| --- | ---: |
-| 文件 | 64 MiB |
-| 常量 | 65,536 |
-| 全局槽位 | 65,536 |
-| 单个字符串 | 16 MiB |
-| 主指令或单个函数指令 | 16 MiB |
-| 函数 | 65,536 |
-| 函数名称 | 65,535 字节 |
-| 单个函数的参数或局部槽位 | 65,536 |
+主指令流之后先写入 `uint32` 函数总数，随后每个函数依次包含：
 
-解码器还会检查 UTF-8、索引范围、函数元数据、返回指令种类和跳转边界。文件末尾不允许额外数据。VM 会继续检查运行时类型、Value Stack、局部槽位初始化、调用深度和指令预算。
+| 字段 | 大小 | 说明 |
+| --- | ---: | --- |
+| Function ID | `uint16` | 从 `0` 开始，必须与函数表下标严格一致 |
+| Name Length | `uint16` | UTF-8 函数名字节数 |
+| Name | 可变 | 非空合法 UTF-8 函数名 |
+| Param Count | `uint32` | 函数形参槽位数 |
+| Local Count | `uint32` | 局部槽位总数（包含形参，必须 `>= Param Count`） |
+| Function Metadata Flags | `uint8` | bit 0 表示是否有返回值；其余位必须为 `0` |
+| Capture Metadata | 可变 | **v9 起**：`uint32` 捕获数量，每项为 `uint8` 来源标识 + `uint32` 槽位索引 |
+| Instructions Length | `uint32` | 函数体指令流字节数 |
+| Instructions | 可变 | 独立的函数指令流 |
 
-## 兼容性
+---
 
-- v1 文件没有函数表，只能表达主指令流。
-- v2 保留完整的 v1 前缀，并在末尾增加函数表。
-- v3 只新增常量标签 `3`，函数表与 v2 一致。v1/v2 解码严格拒绝该标签。
-- v4 只新增 Opcode 28 和 29，二进制布局与 v3 一致。v1/v2/v3 解码严格拒绝这两个 Opcode。
-- v5 只新增 Opcode 30 和 31，二进制布局与 v4 一致。v1 至 v4 解码严格拒绝这两个 Opcode。
-- v6 只新增 Opcode 32 和 33，二进制布局与 v5 一致。v1 至 v5 解码严格拒绝这两个 Opcode。
-- v7 只新增 Opcode 34 和 35，二进制布局与 v6 一致。v1 至 v6 解码严格拒绝这两个 Opcode。
-- v8 只追加 Opcode 36 至 45，二进制布局与 v7 一致。v1 至 v7 解码严格拒绝这些 Opcode。
-- v9 在函数项中加入闭包捕获元数据，并追加 Opcode 46 至 49。
-- v10 新增 binary32 常量标签 `4`，并追加 Opcode 50 至 54。旧版本严格拒绝这些标签和指令。
-- v11 增加固定宽度整数常量标签与 `OpIntegerConvert`。
-- v12 增加 Opcode 56 至 62，用于通用动态数组操作。
-- v13 增加 Opcode 63 和 64，用于数组截断与批量追加。
-- v14 增加 `OpDataConvert`。当前只允许 `string` 与紧凑 `[]uint8` 的复制转换。
-- 不使用新能力的既有程序保持原二进制语义；解码器继续接受合法 v1 至 v13。
-- 格式没有校验和或签名。加载不可信文件时必须经过 `mochi.Decode`，不能绕过验证直接执行原始字节。
+## 完整 Opcode 表（`1..67`）
 
-后续格式若需要不兼容变更，应使用新的版本号，不能改变已有字段或 Opcode 编号。
+Opcode 编码为 `1` 字节（定义于 `internal/code/code.go` 与 `selfhost/codegen/opcode.mio`）。`u16` 为大端无符号 16 位整数，`u8` 为无符号 8 位整数。
 
+| 编号 | 名称 | 操作数 | 作用 | 引入版本 |
+| ---: | --- | --- | --- | ---: |
+| `1` | `OpConstant` | 常量索引 `u16` | 将指定常量压入操作数栈 | v1 |
+| `2` | `OpAdd` | 无 | 弹出两操作数执行加法并压回结果 | v1 |
+| `3` | `OpPop` | 无 | 弹出栈顶值并丢弃 | v1 |
+| `4` | `OpSub` | 无 | 弹出两操作数执行减法 | v1 |
+| `5` | `OpMul` | 无 | 弹出两操作数执行乘法 | v1 |
+| `6` | `OpDiv` | 无 | 弹出两操作数执行除法 | v1 |
+| `7` | `OpNeg` | 无 | 对栈顶数值取负 | v1 |
+| `8` | `OpTrue` | 无 | 压入布尔值 `hai` | v1 |
+| `9` | `OpFalse` | 无 | 压入布尔值 `iie` | v1 |
+| `10` | `OpNot` | 无 | 对栈顶布尔值取反 | v1 |
+| `11` | `OpEqual` | 无 | 比较栈顶两值是否相等 | v1 |
+| `12` | `OpNotEqual` | 无 | 比较栈顶两值是否不等 | v1 |
+| `13` | `OpLess` | 无 | 比较小于关系 | v1 |
+| `14` | `OpLessEqual` | 无 | 比较小于等于关系 | v1 |
+| `15` | `OpGreater` | 无 | 比较大于关系 | v1 |
+| `16` | `OpGreaterEqual` | 无 | 比较大于等于关系 | v1 |
+| `17` | `OpJump` | 目标偏移 `u16` | 无条件跳转至当前流指定字节偏移 | v1 |
+| `18` | `OpJumpIfFalse` | 目标偏移 `u16` | 若栈顶为假则跳转至目标偏移 | v1 |
+| `19` | `OpSetGlobal` | 全局槽位 `u16` | 写入全局槽位 | v1 |
+| `20` | `OpGetGlobal` | 全局槽位 `u16` | 读取全局槽位并压栈 | v1 |
+| `21` | `OpNil` | 无 | 压入空值 `mu` | v1 |
+| `22` | `OpChant` | 无 | 输出栈顶值（标准输出原语） | v1 |
+| `23` | `OpSetLocal` | 局部槽位 `u16` | 写入当前帧局部槽位 | v2 |
+| `24` | `OpGetLocal` | 局部槽位 `u16` | 读取当前帧局部槽位并压栈 | v2 |
+| `25` | `OpCall` | FunctionID `u16` | 直接调用指定函数 | v2 |
+| `26` | `OpReturn` | 无 | 无返回值返回 | v2 |
+| `27` | `OpReturnValue` | 无 | 弹出栈顶值并作为返回值返回 | v2 |
+| `28` | `OpIntToFloat` | 无 | `int64` 转 `float64` | v4 |
+| `29` | `OpFloatToInt` | 无 | `float64` 转 `int64` | v4 |
+| `30` | `OpArray` | 元素数量 `u16` | 从栈顶弹出指定数量元素构造数组 | v5 |
+| `31` | `OpIndex` | 无 | 执行数组/字符串索引读取 | v5 |
+| `32` | `OpLen` | 无 | 获取集合或字符串长度 | v6 |
+| `33` | `OpSetIndex` | 无 | 执行数组索引赋值 | v6 |
+| `34` | `OpIsNil` | 无 | 判断栈顶值是否为 `mu` | v7 |
+| `35` | `OpSetNullableIndex` | 无 | 对可空容器执行索引赋值 | v7 |
+| `36` | `OpStruct` | 字段数量 `u16` | 构造结构体实例 | v8 |
+| `37` | `OpGetField` | 字段索引 `u16` | 读取结构体字段 | v8 |
+| `38` | `OpEnum` | 变体编号 `u16`、关联值数量 `u16` | 构造枚举变体实例 | v8 |
+| `39` | `OpEnumTag` | 无 | 读取枚举变体编号 | v8 |
+| `40` | `OpGetEnumValue` | 关联值索引 `u16` | 读取枚举关联负载 | v8 |
+| `41` | `OpMap` | 无 | 构造空 Map | v8 |
+| `42` | `OpMapGet` | 无 | 按键读取 Map | v8 |
+| `43` | `OpMapSet` | 无 | 按键写入 Map | v8 |
+| `44` | `OpFunction` | FunctionID `u16` | 压入无捕获函数引用 | v8 |
+| `45` | `OpCallValue` | 实参数量 `u16` | 间接调用栈上的函数/闭包值 | v8 |
+| `46` | `OpClosure` | FunctionID `u16` | 按捕获表构造闭包并分配 Cell | v9 |
+| `47` | `OpGetUpvalue` | Upvalue 索引 `u16` | 读取捕获变量 Cell | v9 |
+| `48` | `OpSetUpvalue` | Upvalue 索引 `u16` | 写入捕获变量 Cell | v9 |
+| `49` | `OpDefineLocal` | 局部槽位 `u16` | 声明并初始化可被捕获的局部槽位 | v9 |
+| `50` | `OpIntToFloat32` | 无 | `int64` 转 `float32` | v10 |
+| `51` | `OpFloat32ToInt` | 无 | `float32` 转 `int64` | v10 |
+| `52` | `OpFloat32ToFloat64` | 无 | `float32` 拓宽为 `float64` | v10 |
+| `53` | `OpFloat64ToFloat32` | 无 | `float64` 截断为 `float32` | v10 |
+| `54` | `OpMath` | 原语编号 `u8`、实参数量 `u8` | 调用内置数学原语 | v10 |
+| `55` | `OpIntegerConvert` | 目标整数类型编号 `u8` | 固定宽度整数间转换 | v11 |
+| `56` | `OpArrayTyped` | 元素数量 `u16`、元素描述符 `u8` | 构造带元素类型描述符的数组 | v12 |
+| `57` | `OpArrayMake` | 元素描述符 `u8` | 按长度与元素描述符创建数组 | v12 |
+| `58` | `OpArrayWithCapacity` | 元素描述符 `u8` | 按容量与元素描述符创建数组 | v12 |
+| `59` | `OpArrayPush` | 无 | 向数组末尾追加元素 | v12 |
+| `60` | `OpArrayCapacity` | 无 | 查询数组当前容量 | v12 |
+| `61` | `OpArrayReserve` | 无 | 预留数组容量 | v12 |
+| `62` | `OpArrayClone` | 无 | 浅克隆数组 | v12 |
+| `63` | `OpArrayTruncate` | 无 | 截断数组长度 | v13 |
+| `64` | `OpArrayAppendAll` | 无 | 批量追加另一个数组的所有元素 | v13 |
+| `65` | `OpDataConvert` | 数据转换编号 `u8` | 执行受限数据复制转换（如 `string` 与 `[]uint8`） | v14 |
+| `66` | `OpTypeConstraint` | 类型描述符 `u8` (`1..17`) | **静态元数据**：标注字段/表达式的类型表示约束；非零且 `< 128`，**无运行时转换效果** | v15 |
+| `67` | `OpCallTyped` | 实参数量 `u16`、返回标志 `u8` (`0/1`) | **类型化间接调用**：显式携带参数个数与返回值形状，辅助 Native Lowering 与 Go VM 栈分析 | v16 |
 
-## 执行系统与验证范围
+---
 
-Go VM 对解码后的字节码运行共享 Value Stack 与调用帧；Mochi 容器不是 ARM64 可执行文件。`build → exec` 可验证序列化后执行行为，`disasm` 列出字节码结构。相关源码为 `internal/mochi/mochi.go`、`validate.go`、`internal/code/code.go` 与 `internal/vm/vm.go`。
+## 版本演进与跨实现兼容性
 
-本页示例与字节码输出已使用官方 v2.0.0 发行包的 `build` / `exec` / `disasm` 路径验证；Hello 程序的实际 Mochi 输出与 `Constants` / `Instructions` 结构记录在 [CLI](/docs/v2.2/tooling/cli)。更早的完整 fixture 验证记录保留在 `verification/content-quality/`，不能自动改标为本轮对 v2.0.0 的重新执行。完整限制与来源见 [验证与来源](/docs/v2.2/tooling/verification)。
+### 1. 版本新增特性摘要
 
-Go VM 的对象生命周期由 Go 宿主管理；Native 精确 GC 是另一个 Runtime，不应混用资源上限或验收结论，见 [GC](/docs/v2.2/internals/gc)。
+| 版本范围 | 核心增量 |
+| --- | --- |
+| **v1 – v2** | v1 仅含主指令流（Op `1..22`）；v2 追加函数表与局部调用指令（Op `23..27`） |
+| **v3 – v7** | v3 新增 `float64` 常量（Tag 3）；v4–v7 依次引入浮点转换、数组、长度/索引写入与 `mu` 判空（Op `28..35`） |
+| **v8 – v9** | v8 新增结构体、枚举、Map 与函数值（Op `36..45`）；v9 引入闭包捕获表与 Upvalue/Cell 指令（Op `46..49`） |
+| **v10 – v14** | v10 增加 `float32` 与数学原语；v11 增加固定宽度整数常量与转换；v12–v13 增加类型化数组与批量操作；v14 增加 `OpDataConvert`（Op `50..65`） |
+| **v15** | 新增 `OpTypeConstraint` (`66`)，向 Lowering 传递静态类型表示约束（`1..17`） |
+| **v16** | 新增 `OpCallTyped` (`67`)，为间接调用提供明确的返回形状标志（`0` 或 `1`） |
+
+### 2. 各端解码器支持矩阵
+
+> **重要纠偏**：旧版文档曾笼统称“Go 解码器最高仅支持 v14”。该限制仅存在于 **V2.0.0 历史发行二进制**；在 `Mio-2.2.0`（`86d3e4a7`）源码中，Go 与 Pure Mio 双端均已支持至 **v16**。
+
+| 实现组件 | 源码位置 | 最高支持版本 | 兼容性与限制说明 |
+| --- | --- | :---: | --- |
+| **Pure Mio Encoder** | `selfhost/codegen/encoder.mio`, `compiler.mio` | `v16` | `encode_layout()` 默认输出 `v14`；`compile_native_modules` (`typed = hai`) 显式调用 `encode_layout_version(..., 16)` |
+| **Pure Mio Decoder & Disasm** | `bunko/kiso/encoding/mochi/decode.mio`, `selfhost/disasm/disasm.mio` | `v16` | `teisu VERSION: int64 = 16`，完整校验 v1–v16 容器与操作码 |
+| **Go Decoder & Reference VM** | `internal/mochi/mochi.go`, `validate.go`, `internal/vm/vm.go` | `v16` | `Version = VersionV16 = 16`，可解码并执行含 `OpTypeConstraint` 与 `OpCallTyped` 的 v16 文件 |
+| **WebAssembly Playground** | `cmd/mio-wasm/main.go` | `v16` | 复用 Go `internal/mochi`，支持 v16 字节码；但缺失 V2.2 宿主标准库（如 `yuzuru` V06/线程/网络模块） |
+| **V2.0.0 历史发行版工具** | 历史提交 `0ce04dd0` | `v14` | 严格拒绝 v15/v16；不可用旧版 `mio` / `mochi-aot` 读取 V2.2 产物 |
+
+---
+
+## 安全校验与硬编码上限
+
+解码器（`internal/mochi/validate.go` 与 `bunko/kiso/encoding/mochi/decode.mio`）在执行前强制检查以下结构上限与边界，且格式本身不含数字签名或校验和：
+
+| 校验项目 | 硬上限 | 说明 |
+| --- | ---: | --- |
+| 单个 Mochi 文件体积 | `64 MiB` | 超出即在解码阶段拒绝 |
+| 常量表 / 全局槽位 / 函数表 / 局部槽位 | `65,536` | 每项均不得超过 `uint16` 索引空间 |
+| 单个字符串常量 / 主指令流 / 单函数指令流 | `16 MiB` | 防止恶意超长分配 |
+| 函数名称长度 | `65,535` 字节 | 必须为非空合法 UTF-8 |
+| 跳转偏移与操作数 | 指令流边界内 | 禁止跳入操作数字节或越界；文件末尾禁止存在未解析字节 |
+
+**源码引用（`Mio-2.2.0` 提交 `86d3e4a759b8190a0584c420d26557b45acb395f`）**：`internal/code/code.go`、`internal/mochi/mochi.go`、`internal/mochi/validate.go`、`bunko/kiso/encoding/mochi/decode.mio`、`selfhost/codegen/opcode.mio`、`selfhost/codegen/encoder.mio`、`cmd/mio-wasm/main.go`。
