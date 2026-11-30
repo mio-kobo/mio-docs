@@ -19,6 +19,7 @@ import { TutorialProgress } from '@/components/tutorial-progress';
 import { TutorialLessonList } from '@/components/tutorial-lesson-list';
 import { ContinueLearning } from '@/components/continue-learning';
 import { TutorialNav } from '@/components/tutorial-nav';
+import { Mermaid } from '@/components/mermaid';
 import { i18n } from '@/lib/i18n';
 const mdxComponents = {
   ...defaultMdxComponents,
@@ -32,6 +33,7 @@ const mdxComponents = {
   TutorialLessonList,
   ContinueLearning,
   TutorialNav,
+  Mermaid,
 };
 const legacyOwned = new Set(['getting-started','learn','reference','kiso','tooling','internals']);
 export function docRedirect(slugs: string[] = [], locale = 'zh-CN') {

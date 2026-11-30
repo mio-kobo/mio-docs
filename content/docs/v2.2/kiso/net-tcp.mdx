@@ -1,10 +1,9 @@
 ---
-featureBadge: new
 title: TCP 网络
 description: Mio v2.1.0 的阻塞 IPv4 TCP：连接、监听、字节流读写与本机回环示例。
 ---
 
-## TCP 网络 <FeatureBadge status="new" since="2.1" /> <PlatformSupport showArch={true} systems={{ macos: { arm64: "full" }, linux: { x86_64: "full" }, windows: { x86_64: "full" } }} />
+## TCP 网络 <PlatformSupport showArch={true} systems={{ macos: { arm64: "full" }, linux: { x86_64: "full" }, windows: { x86_64: "full" } }} />
 
 `kiso/net/tcp` 是 Mio v2.1.0 Bunko 标准库中的阻塞 IPv4 TCP 模块。用 `yobu "kiso/net/tcp";` 导入。使用 v2.1.0 原生 CLI 与同版本 Bunko（例如 [Full 发行包](/docs/v2.2/tooling/distribution)）；套接字操作依赖原生运行时。WebAssembly Playground 未嵌入该模块，也不提供 TCP 套接字，以下示例需在本机终端运行。
 

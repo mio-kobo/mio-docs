@@ -1,0 +1,199 @@
+---
+title: 实战：使用 Mio 编写异步 TCP Client
+description: 掌握非阻塞 tcp_async.connect、finish_connect 握手确认、部分写入与响应读取的完整客户端实现。
+---
+
+> **版本说明：** 本实战教程基于 Mio V2.2（`Mio-2.2.0`，`86d3e4a`），适用于 Linux（`epoll`）与 macOS（`kqueue`）。
+
+## 1. 学习目标
+
+- 理解为什么非阻塞 `tcp_async.connect` 返回成功句柄不代表 TCP 三次握手已经完成。
+- 掌握通过 Reactor 监听 `writable` 并调用 `tcp_async.finish_connect` 确认连接结果的规范流程。
+- 实现完整的数据发送（含部分写入处理）、响应接收与资源清理。
+
+## 2. 前置知识
+
+- [实战：使用 Mio 编写异步 TCP Echo Server](/docs/v2.2/learn/async-tcp-server)
+
+## 3. 原理介绍
+
+调用非阻塞 `tcp_async.connect(addr)` 时，内核发起 SYN 握手：
+- 本地回环（`127.0.0.1`）有时会立即完成（`conn_res.pending == iie`）；
+- 更多时候内核返回 `EINPROGRESS`，此时 `conn_res.connection != mu` 且 `conn_res.pending == hai`。
+
+在 `pending == hai` 时，套接字还**不能**读写，必须向 Reactor 注册 `reactor.writable`；当 `poll` 报告可写时，调用 `tcp_async.finish_connect(conn)` 检查底层的 `SO_ERROR`：
+- 若仍未完成，返回 `fin.pending == hai`，继续下一轮 `poll`；
+- 若握手失败，`finish_connect` 会自动关闭句柄并返回错误（如 `ConnectionRefused`）；
+- 若 `fin.error == mu && !fin.pending`，说明连接建立成功，可以开始发送请求数据。
+
+```mermaid
+stateDiagram-v2
+    [*] --> Connecting: "tcp_async.connect() -> pending=hai"
+    [*] --> Connected: "tcp_async.connect() -> pending=iie"
+    Connecting --> Checking: "poll() 报告 writable"
+    Checking --> Connecting: "finish_connect() -> pending=hai"
+    Checking --> Connected: "finish_connect() -> error=mu, pending=iie"
+    Checking --> Closed: "finish_connect() -> error!=mu (自动关闭)"
+    Connected --> Writing: "write() 循环直到 sent_off == len(payload)"
+    Writing --> Reading: "update(readable) 接收回显"
+    Reading --> Closed: "cancel + close"
+```
+
+## 4. API 介绍
+
+- `tcp_async.connect(address: tcp.IPv4Address) -> ConnectResult`
+- `tcp_async.finish_connect(connection: AsyncConnection) -> UnitResult`
+- `reactor.submit` / `reactor.update` / `reactor.poll` / `reactor.cancel`
+
+## 5. 第一个示例：非阻塞连接完成循环
+
+```mio title="ConnectWaitSnippet.mio" no-run
+kaku connected = !conn_res.pending;
+aida (!connected) {
+    kaku pol = reactor.poll(r, 1000, 8);
+    moshi (pol.error != mu) { nukeru; }
+    moshi (len(pol.events) > 0) {
+        kaku fin = tcp_async.finish_connect(conn);
+        moshi (fin.error != mu) {
+            chant("finish_connect failed");
+            nukeru;
+        }
+        moshi (!fin.pending) {
+            connected = hai;
+        }
+    }
+}
+```
+
+## 6. 完整实战案例：异步 TCP Client
+
+对应 `examples/learn/async-tcp/07_tcp_client.mio`：
+
+```mio title="07_tcp_client.mio" no-run
+yobu "kiso/array";
+yobu "kiso/net/tcp";
+yobu "kiso/net/tcp_async";
+yobu "kiso/reactor";
+yobu "kiso/string";
+
+waza main() -> int64 {
+    kaku opened = reactor.open();
+    kaku r = opened.reactor;
+    moshi (r == mu) { kaesu 1; }
+
+    kaku addr = tcp.ipv4(uint8(127), uint8(0), uint8(0), uint8(1), 18082);
+    kaku conn_res = tcp_async.connect(addr);
+    kaku conn = conn_res.connection;
+    moshi (conn == mu) {
+        reactor.close(r);
+        chant("connect failed immediately");
+        kaesu 1;
+    }
+
+    kaku connected = !conn_res.pending;
+    kaku sub = reactor.submit(r, conn.handle, reactor.writable);
+    kaku op = sub.operation;
+    moshi (op == mu) {
+        tcp_async.close(conn);
+        reactor.close(r);
+        kaesu 1;
+    }
+
+    // 1. 等待非阻塞 connect 完成
+    aida (!connected) {
+        kaku pol = reactor.poll(r, 1000, 8);
+        moshi (pol.error != mu) { nukeru; }
+        moshi (len(pol.events) > 0) {
+            kaku fin = tcp_async.finish_connect(conn);
+            moshi (fin.error != mu) {
+                chant("finish_connect failed");
+                reactor.cancel(r, op, conn.handle);
+                reactor.close(r);
+                kaesu 1;
+            }
+            moshi (!fin.pending) {
+                connected = hai;
+            }
+        }
+    }
+
+    // 2. 处理部分写入，完整发送请求载荷
+    kaku payload = string.to_bytes("hello mio async tcp\n");
+    kaku sent_off = 0;
+    aida (sent_off < len(payload)) {
+        kaku wr = tcp_async.write(conn, payload, sent_off, len(payload) - sent_off);
+        moshi (wr.error != mu) { nukeru; }
+        moshi (wr.pending) {
+            reactor.update(r, op, conn.handle, reactor.writable);
+            reactor.poll(r, 1000, 8);
+        } sore {
+            sent_off = sent_off + wr.count;
+        }
+    }
+
+    // 3. 切换为监听 readable 并接收回显响应
+    reactor.update(r, op, conn.handle, reactor.readable);
+    kaku recv_buf = array.make[uint8](1024, uint8(0));
+    kaku received = 0;
+    aida (received < sent_off) {
+        kaku pol = reactor.poll(r, 1000, 8);
+        moshi (pol.error != mu) { nukeru; }
+        moshi (len(pol.events) > 0) {
+            kaku rd = tcp_async.read(conn, recv_buf, received, len(recv_buf) - received);
+            moshi (rd.error != mu || rd.eof) { nukeru; }
+            moshi (!rd.pending) {
+                received = received + rd.count;
+            }
+        }
+    }
+
+    chant(received);
+    reactor.cancel(r, op, conn.handle);
+    tcp_async.close(conn);
+    reactor.close(r);
+    kaesu 0;
+}
+
+main();
+```
+
+## 7. 逐段代码解释
+
+1. **为什么在 `finish_connect` 失败时不额外调用 `tcp_async.close(conn)`？** 根据 `bunko/kiso/net/tcp_async/tcp_async.mio` 源码契约，一旦 `finish_connect` 失败，内部已自动关闭底层句柄（再调用 `close` 也安全返回 `Closed`）。
+2. **`sent_off` 续写循环**：通过 `sent_off` 记录已写入字节数，若发生 `wr.pending` 则重新等待 `writable`。
+3. **响应读取**：写完后通过 `reactor.update` 切换为 `reactor.readable`，累计读取直到收满回显字节或遇到 `eof`。
+
+## 8. 运行方法
+
+```sh
+# 先启动 06_echo_server.mio，再运行客户端（需使用 Mio-2.2.0 原生 CLI）
+mio check examples/learn/async-tcp/07_tcp_client.mio
+mio run examples/learn/async-tcp/07_tcp_client.mio
+```
+
+## 9. 预期输出
+
+- **静态检查**：`07_tcp_client.mio` 已在 `Mio 2.2.0-dev`（`86d3e4a`）通过 `mio check`。
+- **原生运行**：`NOT_RUN`（需原生 CLI 配合 Echo Server 运行，预期打印发送字节数 `20` 与退出码 `0`）。
+
+## 10. 错误处理
+
+- 连接被拒绝时，`finish_connect` 返回 `AsyncError.ConnectionRefused()`，客户端取消 Reactor 注册并退出。
+- 无合法连接时请勿在未经历 `connect` 的套接字上调用 `finish_connect`。
+
+## 11. 平台支持说明
+
+- 配合 `kiso/reactor` 使用时适用于 `linux-amd64`、`linux-arm64`、`darwin-arm64`、`darwin-amd64`。
+
+## 12. 常见问题
+
+- **为什么 `connect` 成功了 `finish_connect` 却报 `ConnectionRefused`？** 非阻塞 `connect` 发起握手时仅分配套接字并发送 SYN；对端端口未监听返回的 RST 是在可写事件到达后由 `finish_connect` 读取 `SO_ERROR` 时才发现的。
+
+## 13. 练习题
+
+1. 启动 `07_tcp_client.mio` 但不启动 `06_echo_server.mio`，观察 `connect` 或 `finish_connect` 如何报告连接失败。
+2. 将 `payload` 扩大为 64 KiB，验证部分写入循环是否仍能完整收发。
+
+## 14. 下一篇教程
+
+- [综合项目：构建并发 TCP 服务端](/docs/v2.2/learn/concurrent-tcp-server)

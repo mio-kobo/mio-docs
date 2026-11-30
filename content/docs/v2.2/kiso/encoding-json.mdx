@@ -1,10 +1,9 @@
 ---
-featureBadge: new
 title: JSON 编解码
 description: V2.1 的 kiso/encoding/json 的节点表示、解析与渲染接口。
 ---
 
-## JSON <FeatureBadge status="new" since="2.1" />
+## JSON
 
 这是 v2.1.0 新增的模块，两个完整示例可在本页的 Playground 运行。
 
@@ -90,4 +89,4 @@ moshi (doc.error == "") {
 
 源码在解析前验证 UTF-8，拒绝大于 `67,108,864` 字节的输入；解析结构层数超过 `256` 或节点过多也会失败。JSON 数字原样保存以保持表示精度；`render` 面向有效的解析结果，**不会保证手工伪造的节点图都安全**。本包没有公开直接把任意 Mio `Map` 自动序列化的接口。
 
-源码：[`bunko/kiso/encoding/json/json.mio`](https://github.com/mio-kobo/mio/blob/74e461b2985886160a285c7104d2a41090d0f548/bunko/kiso/encoding/json/json.mio)，测试：[`json_test.mio`](https://github.com/mio-kobo/mio/blob/74e461b2985886160a285c7104d2a41090d0f548/bunko/kiso/encoding/json/json_test.mio)。
+源码：[`bunko/kiso/encoding/json/json.mio`](https://github.com/mio-kobo/mio/blob/86d3e4a759b8190a0584c420d26557b45acb395f/bunko/kiso/encoding/json/json.mio)，测试：[`json_test.mio`](https://github.com/mio-kobo/mio/blob/86d3e4a759b8190a0584c420d26557b45acb395f/bunko/kiso/encoding/json/json_test.mio)。

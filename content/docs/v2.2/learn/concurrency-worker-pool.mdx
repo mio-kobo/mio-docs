@@ -1,0 +1,215 @@
+---
+title: 使用 Mio 实现 Worker Pool
+description: 结合原生线程、双 Channel 与 yuzuru 所有权转移，构建支持优雅关闭与无任务丢失的 Worker Pool。
+---
+
+> **版本说明：** 本实战教程基于 Mio V2.2（`Mio-2.2.0`，`86d3e4a`）的 `kiso/thread` 与 `kiso/array`，需在 `linux-amd64` 或 `darwin-arm64` 上使用原生 CLI 运行。
+
+## 1. 学习目标
+
+- 掌握“任务通道 + 结果通道 + 固定数量 Worker 线程”的经典并发模式。
+- 学会使用 `yuzuru` 在主线程与 Worker 之间零拷贝传递任务和结果。
+- 实现不丢失任何已派发任务的**优雅关闭（Graceful Shutdown）**流程。
+
+## 2. 前置知识
+
+- [Mio 多线程编程入门](/docs/v2.2/learn/concurrency-basics)
+- [使用 Channel 实现线程间通信](/docs/v2.2/learn/concurrency-channel)
+- [使用 yuzuru 实现安全的所有权转移](/docs/v2.2/learn/concurrency-ownership)
+
+## 3. 原理介绍
+
+直接为每个短任务创建一个新线程会带来高昂的 OS 线程创建和栈内存开销；**Worker Pool（工作池）** 预先启动固定数量的 Worker 线程，通过有界通道复用来处理任意数量的任务：
+
+```mermaid
+flowchart LR
+    M["主线程<br/>1. 派发 Task<br/>2. close(tasks)<br/>3. 汇总 Results<br/>4. join Workers"] -->|"send(tasks, yuzuru item)"| TQ["tasks: Channel<Task>"]
+    TQ --> W1["Worker 1"]
+    TQ --> W2["Worker 2"]
+    TQ --> W3["Worker 3"]
+    W1 -->|"send(results, yuzuru out)"| RQ["results: Channel<TaskOutput>"]
+    W2 -->|"send(results, yuzuru out)"| RQ
+    W3 -->|"send(results, yuzuru out)"| RQ
+    RQ -->|"receive(results) × dispatched"| M
+```
+
+关键设计原则：
+1. **双通道解耦**：`tasks` 通道多消费者竞争取任务，`results` 通道多生产者写回结果。
+2. **避免任务丢失**：派发时记录成功写入数 `dispatched`；关闭 `tasks` 后，主线程必须精确接收 `dispatched` 条结果，再等待所有 Worker `join` 退出，最后才关闭和销毁 `results`。
+
+## 4. API 介绍
+
+本案例组合使用以下已核验接口：
+- `thread.channel_new_checked<T>(capacity, filler)`
+- `thread.start(entry)` / `thread.join_checked(handle)`
+- `thread.send<T>(channel, yuzuru value)` / `thread.receive<T>(channel)`
+- `thread.close<T>(channel)` / `thread.destroy<T>(channel)`
+- `array.push<T>(values, value)`
+
+## 5. 第一个示例：核心 Worker 循环
+
+```mio title="WorkerLoopSnippet.mio" no-run
+yobu "kiso/thread";
+
+// 每个 Worker 在 tasks 关闭且排空后自然退出循环
+waza worker_loop(tasks: thread.Channel<[]int64>, results: thread.Channel<int64>) -> int64 {
+    kaku count = 0;
+    aida (hai) {
+        kaku got = thread.receive[[]int64](tasks);
+        moshi (got.closed) { nukeru; }
+        kaku out = len(got.item);
+        thread.send[int64](results, out);
+        count = count + 1;
+    }
+    kaesu count;
+}
+```
+
+## 6. 完整实战案例：完整的 Worker Pool
+
+对应 `examples/learn/concurrency/04_worker_pool.mio`：
+
+```mio title="04_worker_pool.mio" no-run
+yobu "kiso/array";
+yobu "kiso/thread";
+
+kata Task {
+    id: int64;
+    inputs: []int64;
+}
+
+kata TaskOutput {
+    id: int64;
+    result: int64;
+}
+
+waza compute(values: []int64) -> int64 {
+    kaku i = 0;
+    kaku acc = 0;
+    aida (i < len(values)) {
+        acc = acc + values[i] * values[i];
+        i = i + 1;
+    }
+    kaesu acc;
+}
+
+waza make_worker(tasks: thread.Channel<Task>, results: thread.Channel<TaskOutput>) -> () -> int64 {
+    kaesu waza () -> int64 {
+        kaku processed = 0;
+        aida (hai) {
+            kaku got = thread.receive[Task](tasks);
+            moshi (got.closed) { nukeru; }
+            kaku out = TaskOutput { id: got.item.id, result: compute(got.item.inputs) };
+            kaku sent = thread.send[TaskOutput](results, yuzuru out);
+            moshi (!sent.sent) { kaesu -1; }
+            processed = processed + 1;
+        }
+        kaesu processed;
+    };
+}
+
+waza main() -> int64 {
+    kaku task_res = thread.channel_new_checked[Task](8, Task { id: -1, inputs: [] });
+    kaku tasks = task_res.channel;
+    moshi (tasks != mu) {
+        kaku out_res = thread.channel_new_checked[TaskOutput](8, TaskOutput { id: -1, result: 0 });
+        kaku results = out_res.channel;
+        moshi (results != mu) {
+            kaku workers: []int64 = [];
+            kaku w = 0;
+            aida (w < 3) {
+                kaku h = thread.start(make_worker(tasks, results));
+                moshi (h > 0) { array.push(workers, h); }
+                w = w + 1;
+            }
+
+            kaku total_tasks = 6;
+            kaku dispatched = 0;
+            kaku id = 1;
+            aida (id <= total_tasks) {
+                kaku item = Task { id: id, inputs: [id, id + 1, id + 2] };
+                kaku sent = thread.send[Task](tasks, yuzuru item);
+                moshi (sent.sent) { dispatched = dispatched + 1; }
+                id = id + 1;
+            }
+
+            // 优雅关闭第一步：关闭任务通道，Worker 排空剩余任务后自动退出
+            thread.close[Task](tasks);
+
+            // 收集所有已派发任务的结果，避免遗漏
+            kaku total_sum = 0;
+            kaku collected = 0;
+            aida (collected < dispatched) {
+                kaku res = thread.receive[TaskOutput](results);
+                moshi (res.closed) { nukeru; }
+                total_sum = total_sum + res.item.result;
+                collected = collected + 1;
+            }
+
+            // 优雅关闭第二步：等待全部 Worker 退出，再关闭并销毁通道
+            kaku idx = 0;
+            aida (idx < len(workers)) {
+                thread.join_checked(workers[idx]);
+                idx = idx + 1;
+            }
+            thread.close[TaskOutput](results);
+            thread.destroy[Task](tasks);
+            thread.destroy[TaskOutput](results);
+
+            chant(collected);
+            chant(total_sum);
+            kaesu 0;
+        }
+        thread.destroy[Task](tasks);
+    }
+    kaesu 1;
+}
+
+main();
+```
+
+## 7. 逐段代码解释
+
+1. **为什么先收结果再 `join` Worker？** 如果 `results` 缓冲区小于任务数（例如有 100 个任务而 `results` 容量为 8），在关闭 `tasks` 后直接去 `join` Worker 会导致死锁：Worker 阻塞在写满的 `results` 上无法退出，主线程阻塞在 `join` 上无法读取 `results`。**先接收 `dispatched` 条结果，再 `join` Worker** 可彻底避免这种死锁。
+2. **并发安全性**：`Task` 与 `TaskOutput` 内部包含的 `[]int64` 均通过 `yuzuru` 转移所有权，任何时刻最多只有一个线程能访问该数组。
+3. **优雅关闭四步曲**：`close(tasks)` → 接收 `dispatched` 条 `results` → `join_checked` 全部 Worker → `close(results)` + `destroy` 两个通道。
+
+## 8. 运行方法
+
+```sh
+mio run examples/learn/concurrency/04_worker_pool.mio
+```
+
+## 9. 预期输出
+
+> **验证状态标注：** `NOT_RUN`（需 `Mio-2.2.0` 原生 CLI 在 `linux-amd64` 或 `darwin-arm64` 运行）。
+
+6 个任务分别计算平方和：`1²+2²+3²=14`、`2²+3²+4²=29`、`3²+4²+5²=50`、`4²+5²+6²=77`、`5²+6²+7²=110`、`6²+7²+8²=149`，总和为 `429`：
+
+```text title="output"
+6
+429
+0
+```
+
+## 10. 错误处理
+
+- **第二个通道分配失败**：若 `tasks` 成功而 `results` 失败，代码显式调用 `thread.destroy[Task](tasks)` 后退出，防止资源泄漏。
+- **部分 Worker 启动失败**：仅将 `h > 0` 的有效线程句柄记录到 `workers` 数组中，只要至少有 1 个 Worker 存活即可继续处理任务；若 `len(workers) == 0`，应跳过等待结果直接清理退出。
+
+## 11. 平台支持说明
+
+- 适用于 `linux-amd64` 与 `darwin-arm64`；其余四个平台不支持 `kiso/thread`。
+
+## 12. 常见问题
+
+- **如果任务数量远大于 `results` 容量（例如 1000 个任务、容量 8），主线程一边派发一边阻塞怎么办？** 如果主线程既发任务又收结果，在超过 `tasks + results` 容量后也会出现双向阻塞；工程上可由一个独立线程负责派发任务并关闭 `tasks`，主线程专心接收结果。
+
+## 13. 练习题
+
+1. 将派发任务循环拆分为一个独立的“派发线程”，使 `total_tasks = 100` 且通道容量为 `4` 时也不会阻塞死锁。
+2. 为 `TaskOutput` 增加 `worker_id` 字段，统计每个 Worker 分别处理了多少个任务。
+
+## 14. 下一篇教程
+
+- [Mio 异步 TCP 与 Reactor 入门](/docs/v2.2/learn/async-tcp-basics)

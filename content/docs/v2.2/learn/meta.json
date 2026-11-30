@@ -1,5 +1,5 @@
 {
-  "title": "语法基础",
+  "title": "语法基础与并发实战",
   "pages": [
     "index",
     "grammer",
@@ -22,6 +22,16 @@
     "generics",
     "generic-constraints",
     "closures-function-values",
-    "packages"
+    "packages",
+    "---并发编程---",
+    "concurrency-basics",
+    "concurrency-channel",
+    "concurrency-ownership",
+    "concurrency-worker-pool",
+    "---异步网络---",
+    "async-tcp-basics",
+    "async-tcp-server",
+    "async-tcp-client",
+    "concurrent-tcp-server"
   ]
 }

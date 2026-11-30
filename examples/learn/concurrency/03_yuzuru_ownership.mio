@@ -1,0 +1,27 @@
+kata Batch {
+    label: int64;
+    values: []int64;
+}
+
+waza sum_batch(batch: Batch) -> int64 {
+    kaku i = 0;
+    kaku sum = 0;
+    aida (i < len(batch.values)) {
+        sum = sum + batch.values[i];
+        i = i + 1;
+    }
+    kaesu sum;
+}
+
+waza main() -> int64 {
+    kaku batch = Batch { label: 7, values: [10, 20, 30] };
+    kaku alias = batch;
+    chant(sum_batch(alias));
+
+    // 使用 yuzuru 显式移交所有权；此后 batch 与 alias 均不可再读取（否则触发 E0702/E0704）
+    kaku new_owner = yuzuru batch;
+    chant(sum_batch(new_owner) + new_owner.label);
+    kaesu 0;
+}
+
+main();

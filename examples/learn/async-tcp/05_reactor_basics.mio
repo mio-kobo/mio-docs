@@ -1,0 +1,43 @@
+yobu "kiso/net/tcp";
+yobu "kiso/net/tcp_async";
+yobu "kiso/reactor";
+
+waza main() -> int64 {
+    kaku opened = reactor.open();
+    kaku r = opened.reactor;
+    moshi (r == mu) {
+        chant("reactor.open failed or unsupported");
+        kaesu 1;
+    }
+
+    kaku addr = tcp.ipv4(uint8(127), uint8(0), uint8(0), uint8(1), 18081);
+    kaku listened = tcp_async.listen(addr, 16);
+    kaku listener = listened.listener;
+    moshi (listener == mu) {
+        reactor.close(r);
+        chant("listen failed");
+        kaesu 1;
+    }
+
+    kaku sub = reactor.submit(r, listener.handle, reactor.readable);
+    kaku op = sub.operation;
+    moshi (op == mu) {
+        tcp_async.close_listener(listener);
+        reactor.close(r);
+        kaesu 1;
+    }
+
+    // 等待最多 50ms；若无连接就绪，events 长度为 0
+    kaku pol = reactor.poll(r, 50, 16);
+    moshi (pol.error == mu) {
+        chant(len(pol.events));
+        chant(pol.stale);
+    }
+
+    reactor.cancel(r, op, listener.handle);
+    tcp_async.close_listener(listener);
+    reactor.close(r);
+    kaesu 0;
+}
+
+main();

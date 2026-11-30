@@ -1,0 +1,207 @@
+---
+title: 使用 Channel 实现线程间通信
+description: 掌握 Mio V2.2 有界多生产者多消费者通道 Channel<T> 的创建、阻塞收发、关闭排空与资源销毁。
+---
+
+> **版本说明：** 本教程对应 Mio V2.2（`Mio-2.2.0`，`86d3e4a`）的 `kiso/thread` 模块。示例需在 `linux-amd64` 或 `darwin-arm64` 上使用原生 CLI 运行。
+
+## 1. 学习目标
+
+- 理解为什么多线程之间应使用有界通道 `Channel<T>` 而不是共享可变全局变量。
+- 掌握 `channel_new`、`channel_new_checked`、`send`、`receive`、`close` 与 `destroy` 的完整生命周期。
+- 编写单生产者单消费者（SPSC）与多生产者多消费者（MPMC）程序。
+
+## 2. 前置知识
+
+- [Mio 多线程编程入门](/docs/v2.2/learn/concurrency-basics)
+- [泛型](/docs/v2.2/learn/generics)与[可空类型](/docs/v2.2/learn/nullable-types)
+
+## 3. 原理介绍
+
+`Channel<T>` 是一个**有界多生产者多消费者（MPMC）环形队列**：
+
+- **控制块（离堆 8 个 64 位字）**：存放三态互斥锁、读写指针（`head`/`tail`）、计数（`count`）、关闭标志（`closed`）、收发唤醒序列号及等待者计数。该区域位于堆外，GC 不扫描。
+- **载荷环形数组（`ring: []T`）**：普通 Mio 堆数组。所有尚未被消费的在途对象图都通过 `ring` 保持为 GC 可追踪引用；当元素被取出或通道被销毁时，槽位会被 `filler` 覆盖，防止已消费对象滞留内存。
+- **阻塞与唤醒**：队列满时 `send` 休眠，队列空时 `receive` 休眠；`linux-amd64` 使用 `futex`，`darwin-arm64` 使用条件变量，均会在休眠时让出 GC 安全点。
+
+```mermaid
+flowchart LR
+    P1["Producer 1"] -->|"send(ch, yuzuru item)"| R["Channel<T> 有界环形缓冲区<br/>(capacity 个槽位 + 离堆原子控制块)"]
+    P2["Producer 2"] -->|"send(ch, yuzuru item)"| R
+    R -->|"receive(ch) -> Received<T>"| C1["Consumer 1"]
+    R -->|"receive(ch) -> Received<T>"| C2["Consumer 2"]
+```
+
+## 4. API 介绍
+
+| API | 签名与返回类型 | 说明 |
+| --- | --- | --- |
+| `channel_new` | `channel_new<T>(capacity: int64, filler: T) -> Channel<T>` | 创建通道（`capacity < 1` 自动夹紧为 `1`）；失败时返回不可用通道 |
+| `channel_new_checked` | `channel_new_checked<T>(capacity: int64, filler: T) -> ChannelResult<T>` | 推荐接口：返回 `{ channel: Channel<T>?; error: int64; }`，成功 `error == 0`，失败 `channel == mu` |
+| `send` | `send<T>(channel: Channel<T>, value: T) -> SendResult<T>` | 阻塞发送；返回 `{ sent: bool; back: T; }`，通道关闭时 `sent == iie` 并通过 `back` 归还对象 |
+| `receive` | `receive<T>(channel: Channel<T>) -> Received<T>` | 阻塞接收；返回 `{ item: T; closed: bool; }`，关闭且排空后 `closed == hai` |
+| `close` | `close<T>(channel: Channel<T>) -> int64` | 标记关闭并唤醒全部阻塞者；已入队元素仍可被 `receive` 排空 |
+| `destroy` | `destroy<T>(channel: Channel<T>) -> int64` | 关闭通道并立即用 `filler` 清空剩余槽位 |
+
+## 5. 第一个示例：单生产者单消费者（SPSC）
+
+对应 `examples/learn/concurrency/02_channel_spsc.mio`：
+
+```mio title="02_channel_spsc.mio" no-run
+yobu "kiso/thread";
+
+waza make_producer(ch: thread.Channel<[]int64>) -> () -> int64 {
+    kaesu waza () -> int64 {
+        kaku i = 1;
+        aida (i <= 5) {
+            kaku msg = [i, i * 10];
+            kaku res = thread.send[[]int64](ch, yuzuru msg);
+            moshi (!res.sent) {
+                kaesu -1;
+            }
+            i = i + 1;
+        }
+        thread.close[[]int64](ch);
+        kaesu 5;
+    };
+}
+
+waza main() -> int64 {
+    kaku created = thread.channel_new_checked[[]int64](2, [0]);
+    kaku ch = created.channel;
+    moshi (ch != mu) {
+        kaku p = thread.start(make_producer(ch));
+        moshi (p > 0) {
+            kaku sum = 0;
+            aida (hai) {
+                kaku got = thread.receive[[]int64](ch);
+                moshi (got.closed) { nukeru; }
+                sum = sum + got.item[1];
+            }
+            kaku joined = thread.join_checked(p);
+            thread.destroy[[]int64](ch);
+            moshi (!joined.ok) { kaesu 1; }
+            chant(sum);
+            kaesu 0;
+        }
+        thread.close[[]int64](ch);
+        thread.destroy[[]int64](ch);
+        kaesu 1;
+    }
+    chant("channel_new_checked failed");
+    chant(created.error);
+    kaesu 1;
+}
+
+main();
+```
+
+## 6. 完整实战案例：多生产者多消费者（MPMC）
+
+2 个生产者各自发送 10 个 `Job`，2 个消费者并发竞争接收并累加结果（对应 `examples/learn/concurrency/02_channel_mpmc.mio`）：
+
+```mio title="02_channel_mpmc.mio" no-run
+yobu "kiso/thread";
+
+kata Job {
+    producer_id: int64;
+    values: []int64;
+}
+
+waza make_producer(id: int64, ch: thread.Channel<Job>) -> () -> int64 {
+    kaesu waza () -> int64 {
+        kaku i = 0;
+        aida (i < 10) {
+            kaku job = Job { producer_id: id, values: [id * 100 + i, 1] };
+            kaku sent = thread.send[Job](ch, yuzuru job);
+            moshi (!sent.sent) { kaesu -1; }
+            i = i + 1;
+        }
+        kaesu 10;
+    };
+}
+
+waza make_consumer(ch: thread.Channel<Job>) -> () -> int64 {
+    kaesu waza () -> int64 {
+        kaku total = 0;
+        aida (hai) {
+            kaku got = thread.receive[Job](ch);
+            moshi (got.closed) { nukeru; }
+            total = total + got.item.values[1];
+        }
+        kaesu total;
+    };
+}
+
+waza main() -> int64 {
+    kaku filler = Job { producer_id: -1, values: [] };
+    kaku created = thread.channel_new_checked[Job](4, filler);
+    kaku ch = created.channel;
+    moshi (ch != mu) {
+        kaku p0 = thread.start(make_producer(0, ch));
+        kaku p1 = thread.start(make_producer(1, ch));
+        kaku c0 = thread.start(make_consumer(ch));
+        kaku c1 = thread.start(make_consumer(ch));
+
+        kaku jp0 = thread.join_checked(p0);
+        kaku jp1 = thread.join_checked(p1);
+        thread.close[Job](ch);
+
+        kaku jc0 = thread.join_checked(c0);
+        kaku jc1 = thread.join_checked(c1);
+        thread.destroy[Job](ch);
+
+        moshi (!jp0.ok || !jp1.ok || !jc0.ok || !jc1.ok) { kaesu 1; }
+        chant(jc0.value + jc1.value);
+        kaesu 0;
+    }
+    chant(created.error);
+    kaesu 1;
+}
+
+main();
+```
+
+## 7. 逐段代码解释
+
+1. **`make_producer` / `make_consumer` 工厂函数**：`thread.start` 要求传入 `() -> int64`，因此通过工厂函数返回一个捕获 `ch` 的闭包。
+2. **先 `join` 全部生产者再 `close(ch)`**：在 MPMC 场景中，不能由单个生产者擅自调用 `close`（否则会拒绝仍在发送的兄弟生产者）；应由协调方等待全部生产者 `join` 结束后再关闭通道。
+3. **消费者循环退出条件**：`moshi (got.closed) { nukeru; }` 保证队列中所有已入队元素都被排空后，消费者才退出。
+4. **`destroy` 顺序**：务必在所有线程都 `join` 完毕后再调用 `thread.destroy`。
+
+## 8. 运行方法
+
+```sh
+mio run examples/learn/concurrency/02_channel_spsc.mio
+mio run examples/learn/concurrency/02_channel_mpmc.mio
+```
+
+## 9. 预期输出
+
+> **验证状态标注：** `NOT_RUN`（需 `Mio-2.2.0` 原生 CLI 在 `linux-amd64` 或 `darwin-arm64` 运行）。
+
+- `02_channel_spsc.mio` 预期输出 `150`（`10 + 20 + 30 + 40 + 50`）与 `0`。
+- `02_channel_mpmc.mio` 预期输出 `20`（2 个生产者共发送 20 条消息）与 `0`。
+
+## 10. 错误处理
+
+- **控制块分配耗尽（Darwin ARM64）**：macOS ARM64 单进程生命周期内最多分配 **16,384** 个 Channel 控制块（`destroy` 后控制块仍保留至进程退出以防旧句柄悬空）。耗尽后 `channel_new_checked` 返回 `channel == mu` 且 `error == -12`。
+- **关闭后发送**：对已关闭通道调用 `send` 不会丢弃数据，而是返回 `sent == iie` 并将原值通过 `SendResult.back` 退回。
+
+## 11. 平台支持说明
+
+- 仅支持 `linux-amd64` 与 `darwin-arm64`；其余四个目标会在编译期或运行期 fail-closed 拒绝。
+
+## 12. 常见问题
+
+- **为什么 `channel_new_checked` 需要传入 `filler`？** Mio 没有零值构造器，`filler` 用于初始化环形数组并在消费或销毁后清空槽位，避免 GC 误保留已消费的对象图。
+- **`close` 与 `destroy` 的区别是什么？** `close` 保留队列中尚未消费的元素让消费者排空；`destroy` 会立即清空所有未消费槽位。
+
+## 13. 练习题
+
+1. 将 `02_channel_mpmc.mio` 的通道容量改为 `1`，观察阻塞背压下所有消息是否仍能完整送达。
+2. 编写一个小实验：向容量为 `1` 的通道发送 2 条消息后不启动消费者直接 `close`，验证第 2 条被退回在 `back` 中，第 1 条仍可通过 `receive` 取出。
+
+## 14. 下一篇教程
+
+- [使用 yuzuru 实现安全的所有权转移](/docs/v2.2/learn/concurrency-ownership)

@@ -1,0 +1,187 @@
+---
+title: Mio 多线程编程入门
+description: 理解 Mio V2.2 原生操作系统线程模型，掌握 thread.start、join、join_checked、返回值与生命周期管理。
+---
+
+> **版本说明：** 本教程介绍 Mio V2.2（`Mio-2.2.0` 开发预览，基线 `86d3e4a`）新增的原生多线程能力。网页 Playground 不包含 `kiso/thread`，所有示例须在本机使用原生 CLI 运行。
+
+## 1. 学习目标
+
+- 理解 Mio 原生操作系统线程与单线程程序的差异。
+- 掌握 `yobu "kiso/thread";` 的引入方式及 `start`、`join`、`join_checked` 的使用。
+- 学会处理线程创建失败、无效句柄、重复 `join` 与工作线程返回 `-22` 的边界情况。
+- 明确 `linux-amd64` 与 `darwin-arm64` 的平台支持边界。
+
+## 2. 前置知识
+
+- [函数](/docs/v2.2/learn/function)（`waza` 与函数签名）
+- [条件控制](/docs/v2.2/learn/condition)（`moshi` / `sore`）
+- [V2.2 能力矩阵](/docs/v2.2/development#六平台统一能力矩阵)
+
+## 3. 原理介绍
+
+Mio 的多线程不是运行在虚拟机上的用户态绿色协程，而是直接由宿主操作系统调度的**原生 OS 线程**：
+
+- 在 **`linux-amd64`** 上，底层通过无 libc 的原始 `clone` 系统调用创建线程，使用 `arch_prctl` 设置线程本地存储（TLS），通过 `futex` 阻塞等待，并维护最多 64 槽的 1 MiB 栈池以降低频繁创建/销毁线程的开销。
+- 在 **`darwin-arm64`** 上，底层通过 macOS `pthread` 桥接线程生命周期、TLS 键与条件同步。
+
+每个线程都向运行时注册自己的执行上下文与精确 GC 根链。在垃圾回收触发 Stop-The-World（STW）时，所有运行中的线程会在安全点（函数入口、循环回边或分配点）协作暂停，保证多线程内存安全。
+
+```mermaid
+stateDiagram-v2
+    [*] --> New: "thread.start(entry)"
+    New --> Running: "注册到线程表并启动 OS 线程"
+    New --> Failed: "达上限(-11) / 内存不足(-12)"
+    Running --> Exited: "entry 返回 int64"
+    Exited --> Joined: "thread.join / join_checked 回收"
+    Joined --> [*]
+```
+
+## 4. API 介绍
+
+| API | 签名与返回值 | 说明 |
+| --- | --- | --- |
+| `thread.start` | `start(entry: () -> int64) -> int64` | 启动新线程执行无参入口函数；成功返回正整数句柄，失败返回负 errno（`-11` 存活线程达上限，`-12` 内存不足） |
+| `thread.join` | `join(handle: int64) -> int64` | 阻塞等待线程结束并返回其 `int64` 退出值；无效/已过期/并发 `join`/自 `join` 返回 `-22` |
+| `thread.join_checked` | `join_checked(handle: int64) -> JoinResult` | 返回 `JoinResult { ok: bool; value: int64; }`，用于区分真正的 `join` 错误（`ok == iie`）与线程正常返回 `-22` |
+
+## 5. 第一个示例
+
+下面是最简的 Hello Thread 示例（对应 `examples/learn/concurrency/01_hello_thread.mio`）：
+
+```mio title="01_hello_thread.mio" no-run
+yobu "kiso/thread";
+
+waza worker() -> int64 {
+    chant("Hello from native thread!");
+    kaesu 42;
+}
+
+waza main() -> int64 {
+    kaku handle = thread.start(worker);
+    moshi (handle <= 0) {
+        chant("thread.start failed");
+        chant(handle);
+        kaesu 1;
+    }
+
+    kaku joined = thread.join_checked(handle);
+    moshi (!joined.ok) {
+        chant("thread.join_checked failed");
+        kaesu 1;
+    }
+
+    chant(joined.value);
+    kaesu 0;
+}
+
+main();
+```
+
+## 6. 完整实战案例：双线程并行计算
+
+将 `1..1000` 的求和拆分为两个区间，由两个原生线程并行计算并在主线程汇总（对应 `examples/learn/concurrency/01_parallel_sum.mio`）：
+
+```mio title="01_parallel_sum.mio" no-run
+yobu "kiso/thread";
+
+waza sum_range(start: int64, end_exclusive: int64) -> int64 {
+    kaku i = start;
+    kaku total = 0;
+    aida (i < end_exclusive) {
+        total = total + i;
+        i = i + 1;
+    }
+    kaesu total;
+}
+
+waza first_half() -> int64 {
+    kaesu sum_range(1, 501);
+}
+
+waza second_half() -> int64 {
+    kaesu sum_range(501, 1001);
+}
+
+waza main() -> int64 {
+    kaku h1 = thread.start(first_half);
+    kaku h2 = thread.start(second_half);
+    moshi (h1 <= 0 || h2 <= 0) {
+        moshi (h1 > 0) { thread.join_checked(h1); }
+        moshi (h2 > 0) { thread.join_checked(h2); }
+        chant("failed to start worker threads");
+        kaesu 1;
+    }
+
+    kaku r1 = thread.join_checked(h1);
+    kaku r2 = thread.join_checked(h2);
+    moshi (!r1.ok || !r2.ok) {
+        chant("join failed");
+        kaesu 1;
+    }
+
+    chant(r1.value + r2.value);
+    kaesu 0;
+}
+
+main();
+```
+
+## 7. 逐段代码解释
+
+1. **`thread.start(first_half)` / `thread.start(second_half)`**：先同时启动两个子线程，让它们在各自栈上并发执行；如果先 `start` 后立刻 `join`，程序会退化为串行执行。
+2. **启动失败的清理**：如果 `h1` 成功而 `h2` 失败，必须在退出前回收已启动的 `h1`，避免残留未 `join` 的线程句柄。
+3. **`thread.join_checked` 汇总结果**：两个子线程分别返回 `1..500` 与 `501..1000` 的和，主线程通过 `r1.value + r2.value` 汇总并释放线程资源。
+
+## 8. 运行方法
+
+```sh
+# 需使用 Mio-2.2.0 原生 CLI 在 linux-amd64 或 darwin-arm64 上运行
+mio run examples/learn/concurrency/01_hello_thread.mio
+mio run examples/learn/concurrency/01_parallel_sum.mio
+```
+
+## 9. 预期输出
+
+> **验证状态标注：** `NOT_RUN`（当前审计环境未构建 V2.2 原生 CLI 二进制；Go 参考 CLI 不包含原生伪包 `mio/thread/runtime`）。以下为基于源码契约的预期输出：
+
+- `01_hello_thread.mio`：
+
+```text title="output"
+Hello from native thread!
+42
+0
+```
+
+- `01_parallel_sum.mio`：
+
+```text title="output"
+500500
+0
+```
+
+## 10. 错误处理
+
+- **创建失败**：`handle <= 0` 表示失败。`-11` 表示当前未 `join` 的存活线程数达到运行时上限；`-12` 表示内存不足。失败时不会残留已注册上下文。
+- **无效/重复 `join`**：对 `0`、负数、已 `join` 过的旧句柄、正在被其他线程并发 `join` 的句柄或当前线程自身句柄调用 `join`，都会安全返回 `-22`（`join_checked` 返回 `ok == iie, value == 0`）。
+- **为什么推荐 `join_checked`**：如果工作线程业务本身可能返回 `-22`，裸 `join()` 无法区分错误与正常返回值。
+
+## 11. 平台支持说明
+
+- **可用平台**：`linux-amd64`、`darwin-arm64`。
+- **不支持平台**：`linux-arm64`、`darwin-amd64`、`windows-amd64`、`windows-arm64`（在编译期或运行期 fail-closed 拒绝，不会静默回退为单线程）。
+- **主线程结束**：进程在主线程返回时结束，务必在 `main` 退出前对所有子线程完成 `join`。
+
+## 12. 常见问题
+
+- **为什么 `thread.start` 只接受 `() -> int64`？** 线程入口通过 `join` 返回状态码，复杂对象图应通过下一篇介绍的 `Channel<T>` 配合 `yuzuru` 传递。
+- **可以在 `linux-amd64` 启用 `= c` 动态库加载的程序中使用 `kiso/thread` 吗？** 不可以，当前动态 FFI 模式会在编译期拒绝 OS 线程（`E_CABI`）。
+
+## 13. 练习题
+
+1. 修改 `01_parallel_sum.mio`，启动 4 个线程分别计算 `1..250`、`251..500`、`501..750`、`751..1000` 并汇总结果。
+2. 编写测试程序，对同一个有效句柄连续调用两次 `thread.join_checked(h)`，观察第二次返回的 `ok` 与 `value`。
+
+## 14. 下一篇教程
+
+- [使用 Channel 实现线程间通信](/docs/v2.2/learn/concurrency-channel)

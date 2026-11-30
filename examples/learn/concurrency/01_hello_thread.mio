@@ -1,0 +1,26 @@
+yobu "kiso/thread";
+
+waza worker() -> int64 {
+    chant("Hello from native thread!");
+    kaesu 42;
+}
+
+waza main() -> int64 {
+    kaku handle = thread.start(worker);
+    moshi (handle <= 0) {
+        chant("thread.start failed");
+        chant(handle);
+        kaesu 1;
+    }
+
+    kaku joined = thread.join_checked(handle);
+    moshi (!joined.ok) {
+        chant("thread.join_checked failed");
+        kaesu 1;
+    }
+
+    chant(joined.value);
+    kaesu 0;
+}
+
+main();

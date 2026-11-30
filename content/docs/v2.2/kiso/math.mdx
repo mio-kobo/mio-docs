@@ -1,5 +1,4 @@
 ---
-featureBadge: updated
 title: 数学
 description: Mio V2.1 数学标准库 kiso/math，包含新增的 fail 入口。
 ---
@@ -10,7 +9,7 @@ description: Mio V2.1 数学标准库 kiso/math，包含新增的 fail 入口。
 
 本包的泛型数学函数保留传入的数值类型，不会自动在整数、`float32` 和 `float64` 之间执行隐式转换。
 
-### fail <FeatureBadge status="new" since="2.1" />
+### fail
 
 基础数值函数沿用 Mio V2.0 的接口。V2.1 新增 `math.fail(message: string) -> unit`，用于在运行时触发失败；它不会返回可供检查的错误值。普通数学计算仍使用本页原有函数，完整增量见 [标准库变化](/docs/v2.2/kiso/changes)。
 

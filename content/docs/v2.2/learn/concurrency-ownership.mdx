@@ -1,0 +1,165 @@
+---
+title: 使用 yuzuru 实现安全的所有权转移
+description: 理解 Mio V2.2 语言版本 V06 的 yuzuru 显式所有权转移、静态别名检查、失败归还与 GC 追踪机制。
+---
+
+> **版本说明：** `yuzuru` 是 Mio V2.2（语言版本 V06）新增的完全保留关键字。纯 `yuzuru` 语法可在 `Mio-2.2.0` 参考 VM 与原生 CLI 运行；跨线程通道传递需使用原生 CLI（`linux-amd64` / `darwin-arm64`）。
+
+## 1. 学习目标
+
+- 理解什么是对象所有权，以及为什么跨线程共享可变引用会导致数据竞争。
+- 掌握 `yuzuru expr` 的前缀运算符语义与“无隐式 move”原则。
+- 理解发送失败时 `SendResult.back` 的所有权归还机制与 GC 在途追踪原理。
+- 识别并修复 `E0103`、`E0701`–`E0704` 所有权诊断错误。
+
+## 2. 前置知识
+
+- [使用 Channel 实现线程间通信](/docs/v2.2/learn/concurrency-channel)
+- [作用域](/docs/v2.2/learn/scope)与[数组](/docs/v2.2/learn/arrays)
+
+## 3. 原理介绍
+
+在 Mio 中，结构体字段不可就地修改，但**数组元素、Map 条目、闭包捕获 Cell 与全局变量**是可变的。如果发送方把一个包含数组的 `Batch` 传给工作线程后，自己仍然保留别名并继续写入 `batch.values[0] = 99`，两个线程就会发生并发读写竞争。
+
+Mio V2.2 不要求在普通单线程代码中使用借用注解；普通赋值 `a = b`、传参 `f(a)` 和返回 `kaesu a` 语义完全不变。只有当你显式写下 `yuzuru x` 时，编译器才会启动静态隔离证明：
+
+1. 检查对象图是否隔离（没有其他活跃局部变量、全局变量或闭包捕获引用它）。
+2. 在编译期将 `x` 及其别名标记为**已移交（moved）**，之后任何读取都会在编译期直接拒绝。
+3. 运行时 `yuzuru x` **不做任何深拷贝**，只传递堆指针；对象在发送方栈帧 → Channel `ring` 数组 → 接收方栈帧之间流转，全程都有精确 GC 根覆盖，不会提前被回收。
+
+```mermaid
+flowchart LR
+    S["发送方 Private(Sender)<br/>持有变量 payload"] -->|"yuzuru payload<br/>(编译器失效原变量与别名)"| P["Pending 调用在途<br/>(仍在发送方栈帧根中)"]
+    P -->|"send 成功: 写入 ring 槽位"| T["InTransit(Channel)<br/>(由 Channel.ring 作为 GC 根追踪)"]
+    T -->|"receive(ch)"| R["接收方 Private(Receiver)<br/>成为唯一拥有者"]
+    P -->|"send 失败(通道已关闭)"| B["SendResult.back<br/>所有权完整退回发送方"]
+```
+
+## 4. API 与语法介绍
+
+| 形式 / 诊断码 | 含义 | 说明 |
+| --- | --- | --- |
+| `yuzuru name` | 前缀所有权转移运算符 | 操作数必须是局部可变变量名（不改变普通 `=` 语义） |
+| `E0103` | 操作数非法 | 对 `yuzuru a.b`、`yuzuru a[0]` 或 `yuzuru f()` 等非单变量名报错 |
+| `E0701` | 不可转移 | 参数、常量、闭包捕获变量、被函数引用的顶层变量或已逃逸到全局/未摘要调用的对象 |
+| `E0702` | 转移后使用 | 对已经 `yuzuru` 的变量再次读取（含条件分支或循环下一轮） |
+| `E0703` | 重复转移 | 对同一变量连续执行两次 `yuzuru` |
+| `E0704` | 存在活跃别名 | 在仍有其他活跃别名变量指向同一对象图时执行 `yuzuru` |
+
+## 5. 第一个示例：局部所有权转移与别名失效
+
+对应 `examples/learn/concurrency/03_yuzuru_ownership.mio`：
+
+```mio title="03_yuzuru_ownership.mio" no-run
+kata Batch {
+    label: int64;
+    values: []int64;
+}
+
+waza sum_batch(batch: Batch) -> int64 {
+    kaku i = 0;
+    kaku sum = 0;
+    aida (i < len(batch.values)) {
+        sum = sum + batch.values[i];
+        i = i + 1;
+    }
+    kaesu sum;
+}
+
+waza main() -> int64 {
+    kaku batch = Batch { label: 7, values: [10, 20, 30] };
+    kaku alias = batch;
+    chant(sum_batch(alias));
+
+    // 使用 yuzuru 显式移交所有权；此后 batch 与 alias 均不可再读取（否则触发 E0702/E0704）
+    kaku new_owner = yuzuru batch;
+    chant(sum_batch(new_owner) + new_owner.label);
+    kaesu 0;
+}
+
+main();
+```
+
+## 6. 完整实战案例：跨函数复制与失败归还
+
+当需要保留本地原件的同时把副本发往另一线程，或处理通道关闭导致的发送失败时，结合跨函数效应摘要与 `SendResult.back`：
+
+```mio title="OwnershipRoundtrip.mio" no-run
+yobu "kiso/array";
+yobu "kiso/thread";
+
+waza clone_ints(src: []int64) -> []int64 {
+    kaesu array.clone[int64](src);
+}
+
+waza main() -> int64 {
+    kaku created = thread.channel_new_checked[[]int64](1, []);
+    kaku ch = created.channel;
+    moshi (ch != mu) {
+        kaku original = [1, 2, 3];
+        kaku fresh = clone_ints(original);
+        // fresh 是全新副本，与 original 不共享底层数组，因此可以通过隔离检查
+        thread.close[[]int64](ch);
+
+        kaku res = thread.send[[]int64](ch, yuzuru fresh);
+        moshi (!res.sent) {
+            // 发送失败时通过 res.back 找回对象，original 仍可安全使用
+            chant(len(res.back) + len(original));
+        }
+        thread.destroy[[]int64](ch);
+        kaesu 0;
+    }
+    kaesu 1;
+}
+
+main();
+```
+
+## 7. 逐段代码解释
+
+1. **为什么 `03_yuzuru_ownership.mio` 中 `alias` 在 `yuzuru batch` 之前可用？** Mio 采用非词法生命周期（NLL）分析：`alias` 的最后一次使用发生在 `yuzuru batch` 之前，因此转移点处 `alias` 已不再活跃，不会触发 `E0704`。如果在 `yuzuru batch` 之后再写 `chant(sum_batch(alias));`，编译器会立即报 `E0704`。
+2. **`clone_ints` 的跨函数效应摘要**：编译器能识别纯用户函数 `clone_ints` 返回的是与 `src` 无别名的新对象图，从而允许对 `fresh` 执行 `yuzuru`。
+3. **失败路径的所有权**：无论 `send` 成功还是失败，原变量 `fresh` 在发送点之后均已失效；失败时必须从 `res.back` 读取退回的对象。
+
+## 8. 运行方法
+
+```sh
+# 03_yuzuru_ownership.mio 不依赖原生线程运行时，可在 Mio-2.2.0 参考 CLI 与原生 CLI 运行
+mio run examples/learn/concurrency/03_yuzuru_ownership.mio
+```
+
+## 9. 预期输出
+
+- `03_yuzuru_ownership.mio` 已在 `Mio 2.2.0-dev`（基线 `86d3e4a`）参考 CLI 中实际编译并运行通过（退出码 `0`）：
+
+```text title="output"
+60
+67
+0
+```
+
+- `OwnershipRoundtrip.mio`（`kiso/thread` 原生案例）：`NOT_RUN`（需原生 CLI 运行，预期输出 `6`）。
+
+## 10. 错误处理
+
+- 若遇到 `E0701`（例如试图转移函数参数或被闭包捕获的变量），应先通过辅助函数构造或克隆出局部独立对象图，再对其执行 `yuzuru`。
+- 若遇到 `E0702` / `E0704`，检查转移后是否仍有分支、循环下一轮或别名变量读取该对象。
+
+## 11. 平台支持说明
+
+- `yuzuru` 词法/语法/所有权检查属于 Mio V2.2 编译器前端能力，**全六平台及参考 VM 均强制执行**。
+- `yuzuru` 成为 V06 保留关键字后，旧代码中名为 `yuzuru` 的变量或函数必须重命名。
+
+## 12. 常见问题
+
+- **为什么不能写 `yuzuru arr[0]`？** 当前 V2.2 实现（D-1）只支持单个局部可变变量名，尚未支持元素或字段路径作为 `yuzuru` 操作数（会报 `E0103`）。
+- **如果循环体内部 `yuzuru x`，下一轮还能用 `x` 吗？** 必须在该路径重新给 `x` 赋新值，否则下一轮迭代会触发 `E0702`。
+
+## 13. 练习题
+
+1. 在 `03_yuzuru_ownership.mio` 的 `yuzuru batch` 之后添加一行 `chant(batch.label);`，运行 `mio check` 观察 `E0702` 诊断信息。
+2. 尝试将 `sum_batch(alias)` 移动到 `yuzuru batch` 之后，观察 `E0704` 报错。
+
+## 14. 下一篇教程
+
+- [使用 Mio 实现 Worker Pool](/docs/v2.2/learn/concurrency-worker-pool)

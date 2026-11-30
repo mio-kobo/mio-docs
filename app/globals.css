@@ -543,3 +543,47 @@ button:has(.version-label) > div > p:last-child:not(:first-child) { display: non
 .prose :is(h1, h2, h3, h4, h5, h6) > :is(.platform-support, .platform-badge-wrap) { margin-inline-start: .5em; }
 .prose .platform-heading { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .5rem; margin-block: 1.5em .75em; min-width: 0; }
 .prose .platform-heading > :is(h1, h2, h3, h4, h5, h6) { margin-block: 0; min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+
+/* Mermaid diagrams */
+.mio-mermaid {
+  margin-block: 1.4rem;
+  border: 1px solid var(--color-fd-border);
+  border-radius: var(--hikari-radius);
+  background: var(--color-fd-card);
+  overflow: hidden;
+}
+.mio-mermaid-title {
+  padding: .55rem .9rem;
+  border-bottom: 1px solid var(--color-fd-border);
+  background: color-mix(in srgb, var(--color-fd-background) 42%, transparent);
+  font-size: .78rem;
+  font-weight: 600;
+  color: var(--color-fd-muted-foreground);
+}
+.mio-mermaid-canvas {
+  display: flex;
+  justify-content: center;
+  padding: 1.25rem 1rem;
+  overflow-x: auto;
+}
+.mio-mermaid-canvas svg {
+  max-width: 100%;
+  height: auto;
+}
+.mio-mermaid-fallback {
+  margin: 0;
+  padding: 1rem;
+  overflow-x: auto;
+  font-size: .82rem;
+  line-height: 1.7;
+  color: var(--color-fd-muted-foreground);
+  background: transparent;
+}
+.mio-mermaid-error {
+  margin: 0;
+  padding: .65rem 1rem;
+  border-top: 1px solid var(--color-fd-border);
+  font-size: .78rem;
+  color: var(--hikari-code-keyword);
+  background: color-mix(in srgb, var(--hikari-code-keyword) 5%, var(--color-fd-background));
+}

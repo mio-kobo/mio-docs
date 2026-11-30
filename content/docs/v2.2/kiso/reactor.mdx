@@ -1,24 +1,68 @@
 ---
 title: kiso/reactor · 事件循环
-description: Mio V2.2 基于 epoll 与 kqueue 的原生就绪通知接口。
+description: Mio V2.2 基于 epoll 与 kqueue 的原生就绪通知接口、生命周期与水平触发模型。
 ---
 
 ## 概览 <FeatureBadge status="new" since="2.2" /> <PlatformSupport showArch={true} systems={{ linux: { x86_64: "full", arm64: "full" }, macos: { arm64: "full", x86_64: "full" }, windows: { x86_64: "unsupported", arm64: "unsupported" } }} />
 
-`yobu "kiso/reactor";` 提供非阻塞 I/O 就绪事件循环抽象，在 Linux（`linux-amd64`、`linux-arm64`）上基于 `epoll`，在 macOS（`darwin-arm64`、`darwin-amd64`）上基于 `kqueue`。Windows 目标当前未实现 Reactor，调用会显式失败。
+`yobu "kiso/reactor";` 提供非阻塞 I/O 就绪事件循环抽象：Linux（`linux-amd64`、`linux-arm64`）基于 `epoll` + `eventfd`，macOS（`darwin-arm64`、`darwin-amd64`）基于 `kqueue` + `EVFILT_USER`。Windows 目标尚未实现 Reactor，`open()` 会显式返回 `ReactorError.Unsupported()`。
 
 ## 常量与类型
 
-- 关注掩码常量：`readable = 1`、`writable = 2`、`max_events = 64`、`slot_limit = 1048576`。
-- 核心类型：`Reactor`、`Operation`、`Event`、`ReactorError` 及结果包装 `OpenResult`、`SubmitResult`、`PollResult`、`UnitResult`。
+- 关注掩码常量：`readable = 1`、`writable = 2`（组合读写为 `3`）、`max_events = 64`、`slot_limit = 1048576`。
+- 错误枚举 `ReactorError`：`InvalidArgument`、`Closed`、`Exhausted`、`Unsupported`、`Other(string)`。
+- 核心结构体：`Reactor`、`Watched { handle: resource; }`、`Operation { id: int64; slot: int64; generation: int64; }`、`Event { operation: int64; slot: int64; generation: int64; readable: bool; writable: bool; error: bool; hangup: bool; }`。
+- 结果包装：`OpenResult { reactor: Reactor?; error: ReactorError?; }`、`SubmitResult { operation: Operation?; error: ReactorError?; }`、`PollResult { events: []Event; woken: bool; stale: int64; error: ReactorError?; }`、`UnitResult { error: ReactorError?; }`。
 
 ## 主要函数
 
-- `open() -> OpenResult`：创建并初始化一个 Reactor 实例。
-- `submit(reactor: Reactor, handle: resource, interest: int64) -> SubmitResult`：注册句柄与关注事件。
-- `update(reactor: Reactor, operation: Operation, handle: resource, interest: int64) -> UnitResult`：更新已注册操作的关注事件。
-- `cancel(reactor: Reactor, operation: Operation, handle: resource) -> UnitResult`：取消事件监听。
-- `poll(reactor: Reactor, timeout_ms: int64, max: int64) -> PollResult`：等待并批量获取就绪事件。
-- `wake(reactor: Reactor) -> UnitResult`：跨线程唤醒阻塞中的 `poll`。
-- `live(reactor: Reactor, operation: Operation) -> bool` / `current(reactor: Reactor, event: Event) -> bool`：检查操作或事件代际是否仍有效。
-- `close(reactor: Reactor) -> UnitResult`：关闭并释放 Reactor 资源。
+- `open() -> OpenResult`：创建并初始化 Reactor 实例及内部唤醒句柄。
+- `submit(reactor: Reactor, handle: resource, interest: int64) -> SubmitResult`：为套接字句柄注册关注事件（每个套接字在同一 Reactor 上仅允许一个活跃订阅；重复 `submit` 返回错误并保留原订阅）。
+- `update(reactor: Reactor, operation: Operation, handle: resource, interest: int64) -> UnitResult`：就地更新已注册操作的关注掩码（须传入原提交句柄）。
+- `cancel(reactor: Reactor, operation: Operation, handle: resource) -> UnitResult`：取消订阅并释放槽位、递增代际；对已失效或已取消的 `Operation` 调用返回 `ReactorError.Closed()`。
+- `poll(reactor: Reactor, timeout_ms: int64, max: int64) -> PollResult`：阻塞等待最多 `timeout_ms` 毫秒（`-1` 为无限等待直到就绪或被唤醒，`0` 为立即返回），每次最多返回 `max`（`1..64`）个事件；过期内核事件会被自动丢弃并计入 `stale`。
+- `wake(reactor: Reactor) -> UnitResult`：唯一可跨线程安全调用的接口，唤醒阻塞中或下一次 `poll`（多次唤醒自动合并为 `woken == hai`）。
+- `live(reactor: Reactor, operation: Operation) -> bool` / `current(reactor: Reactor, event: Event) -> bool`：校验操作或事件代际是否仍然活跃。
+- `close(reactor: Reactor) -> UnitResult`：关闭底层句柄并使所有尚存操作失效。
+
+## 生命周期、水平触发与 GC 交互
+
+1. **水平触发（Level-Triggered）**：只要缓冲区仍可读/可写，就绪状态会持续触发，直到调用方通过 `tcp_async` 排空到 `pending == hai`。
+2. **代际防串扰**：每个 `slot` 绑定单调递增的 `generation`（`token = generation * 1048576 + slot + 1`），即使句柄关闭后槽位被复用，内核在途旧事件也会在 `poll` 时被识别为过期并丢弃。
+3. **GC 根追踪与阻塞进度**：Reactor 在 `handles` 数组中持有待决套接字的托管引用以保证 GC 可达；在 `linux-amd64` 多线程运行时下，线程阻塞在 `poll` 中前会发布栈帧根并让出运行态，使其他线程的 GC 得以推进。
+4. **并发限制**：除 `wake` 外，Reactor 实例非线程安全，应由单一 OS 线程持有。
+
+## 完整示例：Reactor 事件循环
+
+```mio title="ReactorLoopDemo.mio" no-run
+yobu "kiso/net/tcp";
+yobu "kiso/net/tcp_async";
+yobu "kiso/reactor";
+
+waza run_loop() -> unit {
+    kaku opened = reactor.open();
+    kaku r = opened.reactor;
+    moshi (r != mu) {
+        kaku addr = tcp.ipv4(uint8(127), uint8(0), uint8(0), uint8(1), 18081);
+        kaku listened = tcp_async.listen(addr, 16);
+        kaku listener = listened.listener;
+        moshi (listener != mu) {
+            kaku sub = reactor.submit(r, listener.handle, reactor.readable);
+            kaku op = sub.operation;
+            moshi (op != mu) {
+                kaku pol = reactor.poll(r, 10, 16);
+                moshi (pol.error == mu) {
+                    chant(len(pol.events));
+                }
+                reactor.cancel(r, op, listener.handle);
+            }
+            tcp_async.close_listener(listener);
+        }
+        reactor.close(r);
+    } sore {
+        chant("reactor unsupported or failed");
+    }
+}
+
+run_loop();
+```

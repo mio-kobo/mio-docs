@@ -1,0 +1,145 @@
+yobu "kiso/array";
+yobu "kiso/net/tcp";
+yobu "kiso/net/tcp_async";
+yobu "kiso/reactor";
+yobu "kiso/thread";
+
+kata WorkRequest {
+    conn_slot: int64;
+    payload: []uint8;
+}
+
+kata WorkResponse {
+    conn_slot: int64;
+    payload: []uint8;
+}
+
+kata ClientSlot {
+    conn: tcp_async.AsyncConnection;
+    op: reactor.Operation;
+    closed: bool;
+}
+
+// CPU 密集型计算：对字节载荷做简单变换（在 Worker 线程执行）
+waza process_payload(data: []uint8) -> []uint8 {
+    kaku out = array.make[uint8](len(data), uint8(0));
+    kaku i = 0;
+    aida (i < len(data)) {
+        out[i] = data[i];
+        i = i + 1;
+    }
+    kaesu out;
+}
+
+waza make_worker(
+    tasks: thread.Channel<WorkRequest>,
+    results: thread.Channel<WorkResponse>,
+    r: reactor.Reactor
+) -> () -> int64 {
+    kaesu waza () -> int64 {
+        aida (hai) {
+            kaku got = thread.receive[WorkRequest](tasks);
+            moshi (got.closed) { nukeru; }
+            kaku processed = process_payload(got.item.payload);
+            kaku resp = WorkResponse { conn_slot: got.item.conn_slot, payload: processed };
+            thread.send[WorkResponse](results, yuzuru resp);
+            // 唯一线程安全接口：唤醒主线程阻塞中的 reactor.poll
+            reactor.wake(r);
+        }
+        kaesu 0;
+    };
+}
+
+waza main() -> int64 {
+    kaku opened = reactor.open();
+    kaku r = opened.reactor;
+    moshi (r != mu) {
+        kaku task_ch_res = thread.channel_new_checked[WorkRequest](32, WorkRequest { conn_slot: -1, payload: [] });
+        kaku tasks = task_ch_res.channel;
+        moshi (tasks != mu) {
+            kaku res_ch_res = thread.channel_new_checked[WorkResponse](32, WorkResponse { conn_slot: -1, payload: [] });
+            kaku results = res_ch_res.channel;
+            moshi (results != mu) {
+                kaku w0 = thread.start(make_worker(tasks, results, r));
+                kaku w1 = thread.start(make_worker(tasks, results, r));
+
+                kaku listened = tcp_async.listen(tcp.ipv4(uint8(127), uint8(0), uint8(0), uint8(1), 18083), 64);
+                kaku listener = listened.listener;
+                moshi (listener != mu) {
+                    kaku lsub = reactor.submit(r, listener.handle, reactor.readable);
+                    kaku listen_op = lsub.operation;
+                    moshi (listen_op != mu) {
+                        kaku clients: []ClientSlot = [];
+                        kaku buf = array.make[uint8](1024, uint8(0));
+                        kaku rounds = 0;
+
+                        aida (rounds < 20) {
+                            kaku pol = reactor.poll(r, 100, 32);
+                            moshi (pol.error != mu) { nukeru; }
+
+                            kaku i = 0;
+                            aida (i < len(pol.events)) {
+                                kaku ev = pol.events[i];
+                                moshi (ev.operation == listen_op.id) {
+                                    kaku acc = tcp_async.accept(listener);
+                                    kaku conn = acc.connection;
+                                    moshi (conn != mu) {
+                                        kaku csub = reactor.submit(r, conn.handle, reactor.readable);
+                                        kaku cop = csub.operation;
+                                        moshi (cop != mu) {
+                                            array.push(clients, ClientSlot { conn: conn, op: cop, closed: iie });
+                                        } sore {
+                                            tcp_async.close(conn);
+                                        }
+                                    }
+                                } sore {
+                                    kaku j = 0;
+                                    aida (j < len(clients)) {
+                                        kaku st = clients[j];
+                                        moshi (!st.closed && st.op.id == ev.operation && ev.readable) {
+                                            kaku rd = tcp_async.read(st.conn, buf, 0, len(buf));
+                                            moshi (rd.error != mu || rd.eof) {
+                                                reactor.cancel(r, st.op, st.conn.handle);
+                                                tcp_async.close(st.conn);
+                                                clients[j] = ClientSlot { conn: st.conn, op: st.op, closed: hai };
+                                            } sore {
+                                                moshi (!rd.pending && rd.count > 0) {
+                                                    kaku req_data: []uint8 = [];
+                                                    kaku k = 0;
+                                                    aida (k < rd.count) {
+                                                        array.push(req_data, buf[k]);
+                                                        k = k + 1;
+                                                    }
+                                                    kaku req = WorkRequest { conn_slot: j, payload: req_data };
+                                                    thread.send[WorkRequest](tasks, yuzuru req);
+                                                }
+                                            }
+                                        }
+                                        j = j + 1;
+                                    }
+                                }
+                                i = i + 1;
+                            }
+                            rounds = rounds + 1;
+                        }
+
+                        reactor.cancel(r, listen_op, listener.handle);
+                    }
+                    tcp_async.close_listener(listener);
+                }
+
+                thread.close[WorkRequest](tasks);
+                thread.join_checked(w0);
+                thread.join_checked(w1);
+                thread.close[WorkResponse](results);
+                thread.destroy[WorkResponse](results);
+            }
+            thread.destroy[WorkRequest](tasks);
+        }
+        reactor.close(r);
+        kaesu 0;
+    }
+    kaesu 1;
+}
+
+main();

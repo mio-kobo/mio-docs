@@ -1,10 +1,9 @@
 ---
-featureBadge: new
 title: Mach-O ad-hoc 签名
 description: V2.1 新增的 Mach-O ad-hoc 代码签名辅助模块。
 ---
 
-## AOT Mach-O 签名 <FeatureBadge status="new" since="2.1" /> <PlatformSupport showArch={true} systems={{ macos: { arm64: "full" }, linux: { x86_64: "unknown" }, windows: { x86_64: "unknown" } }} />
+## AOT Mach-O 签名 <PlatformSupport showArch={true} systems={{ macos: { arm64: "full" }, linux: { x86_64: "unknown" }, windows: { x86_64: "unknown" } }} />
 
 `kiso/aot/sign` 提供 **Darwin ARM64 Mach-O ad-hoc 签名**，将代码页哈希与必要的 Mach-O 签名命令组织为文件字节，供原生编译工具使用。
 
@@ -55,4 +54,4 @@ moshi (instruction.error == mu) {
 
 签名器假设编译器已经处理完指令标签和镜像地址补丁，不负责把任意有重定位的 Mach-O 转换为可签名版本。输出字节的签名结构和平台要求，以固定源码和真实验证为准。
 
-来源：[`sign.mio`](https://github.com/mio-kobo/mio/blob/74e461b2985886160a285c7104d2a41090d0f548/bunko/kiso/aot/sign/sign.mio)。
+来源：[`sign.mio`](https://github.com/mio-kobo/mio/blob/86d3e4a759b8190a0584c420d26557b45acb395f/bunko/kiso/aot/sign/sign.mio)。

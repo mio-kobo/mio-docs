@@ -1,39 +1,70 @@
 ---
 title: V2.2 版本与验证状态
-description: Mio-2.2.0 开发分支的源码基线、六平台支持矩阵与已知边界。
+description: Mio-2.2.0 开发分支的源码基线、状态规范、六平台统一能力矩阵与已知边界。
 ---
 
 ## 开发预览基线
 
-本目录对应 `mio-kobo/mio` 仓库的 `Mio-2.2.0` 分支开发预览（源码提交 `86d3e4a759b8190a0584c420d26557b45acb395f`），**尚未正式发布**。站点默认稳定版本仍为 [V2.1](/docs/v2.1)。
+本目录对应 `mio-kobo/mio` 仓库的 `Mio-2.2.0` 分支开发预览（审计基线提交 `86d3e4a759b8190a0584c420d26557b45acb395f`），**尚未正式发布**，不得视为稳定发行版。站点默认稳定版本仍为 [V2.1（v2.1.2）](/docs/v2.1)。
 
-| 功能 | Mio-2.2.0 开发范围 |
+| 方向 | Mio-2.2.0 开发范围 | 源码与设计依据 |
+| --- | --- | --- |
+| 原生工具链 | 六平台 Native AOT（主平台 `darwin-arm64`、`linux-amd64`；次级 `linux-arm64`、`darwin-amd64`、`windows-amd64`、`windows-arm64`） | `docs/parity/README.md` |
+| 并发与事件循环 | `yuzuru` 所有权转移（V06）、`kiso/thread`（`linux-amd64`、`darwin-arm64`）、`kiso/reactor`（Linux `epoll` / macOS `kqueue`）与六平台 `kiso/net/tcp_async` | `docs/concurrency.md`、`docs/async-networking.md` |
+| 共享库与 C FFI | Linux `--shared`（含 `--linker native`）、Darwin `--kind=dylib`、Windows `--emit=dll`，以及 `kiso/ffi`、`kiso/ffi/linux`、`kiso/ffi/darwin` | `docs/ffi-abi.md`、`docs/darwin-ffi-abi.md` |
+| 格式化与 LSP | `mio fmt`（含导入整理）与 MioCore LSP 重命名、格式化、Organize Imports | `selfhost/cli/main.mio`、`selfhost/lsp/rpc/` |
+
+> **证据边界：** 上述 V2.2.0 能力范围来自 `Mio-2.2.0` 分支源码及对应原生 CI / PR 验证记录；V2.1.0 正式版发布页与发布 CI 仅覆盖 V2.1.0 三平台发行包，不作为 V2.2.0 新增功能的完整验收依据。各模块具体验证详情见 [验证与来源](/docs/v2.2/tooling/verification)。
+
+## 统一状态规范
+
+V2.2 文档对所有新增特性采用统一状态分级，不将“源码存在”等同于“已通过完整测试或正式发布验收”：
+
+| 状态 | 含义 |
 | --- | --- |
-| 原生工具链 | 六平台 Native AOT（主平台 `darwin-arm64`、`linux-amd64`；次级 `linux-arm64`、`darwin-amd64`、`windows-amd64`、`windows-arm64`） |
-| 并发与事件循环 | `yuzuru` 所有权转移、`kiso/thread`（`linux-amd64`）、`kiso/reactor`（`epoll`/`kqueue`）与 `kiso/net/tcp_async` |
-| 共享库与 C FFI | `--shared` / `--kind=dylib` / `--emit=dll`、`--linker=native|system` 与 `kiso/ffi` |
-| 格式化与 LSP | `mio fmt`（含导入整理）与 MioCore LSP 重命名/格式化/代码操作 |
+| **Implemented** | 源码中已实现对应逻辑 |
+| **Tested** | 仓库或原生 CI 中已有对应自动化测试 |
+| **Verified** | 具有明确的原生执行或发布验证报告 |
+| **Experimental** | 实验性功能（如 M19 并发 GC、Darwin/Windows 部分受限能力） |
+| **Partial** | 仅部分平台、部分类型或受特定约束支持 |
+| **Unsupported** | 当前明确不支持，调用时在编译期或运行期 fail-closed 拒绝 |
+| **Planned** | 设计或路线图中规划实现，当前尚未实现 |
 
-上述范围来自 [正式版 CI](https://github.com/mio-kobo/mio/actions/runs/42384976176) 和 [发布页](https://github.com/mio-kobo/mio/releases/tag/v2.1.0) 的验证报告。逐功能说明见 [验证与来源](/docs/v2.2/tooling/verification)。
+平台支持须区分四个独立维度：**编译支持**（能否生成目标产物）、**运行支持**（能否在目标宿主正常执行）、**测试支持**（是否有原生测试覆盖）与**正式验证支持**（是否通过正式 Release 归档签名与受信任自举验收）。
 
-### M19 的阶段证据 <FeatureBadge status="experimental" since="2.1" />
+## 六平台统一能力矩阵
 
-`benchmarks/native-gc/m19c-acceptance.json` 是 2026-10-26 的历史记录：M19c 独立功能为 `PASS`，当时的 M19 总门禁为 `BLOCKED`，M19b 历史整体验收为 `NOT_ACCEPTED`。这些字段只描述该次验收，不能直接作为当前总门禁结论。
+下表依据 `Mio-2.2.0`（`86d3e4a`）源码与 `docs/parity/README.md`、`docs/async-networking.md`、`docs/runtime-abi.md`、`docs/ffi-abi.md`、`docs/darwin-ffi-abi.md`、`docs/linux-dynamic-libraries.md`、`docs/windows-dll.md` 统一整理，其余文档均以本矩阵为准：
 
-v2.1.0 包含分代 GC、LOS、预算、并发 Old Mark、SATB 与 Concurrent Sweep 相关源码及 E6 测试。三平台发布 CI 不覆盖全部长期并发 GC 接纳；本轮没有取得可证明 M19 整体已接纳的新报告，仍按实验性能力介绍。
+| 能力域 | `darwin-arm64`（主） | `linux-amd64`（主） | `linux-arm64`（次） | `darwin-amd64`（次） | `windows-amd64`（次） | `windows-arm64`（次） |
+| --- | --- | --- | --- | --- | --- | --- |
+| **Native AOT / 格式** | Tested（Mach-O） | Tested（静态/动态 ELF64） | Tested（静态 ELF64） | Tested（Mach-O） | Tested（PE32+） | Tested（PE32+） |
+| **Native CLI / 自举固定点** | Tested | Tested | Tested | Tested | Tested | Tested |
+| **Runtime ABI / 精确 GC** | Tested（RA-1 分代 STW） | Tested（RA-1 标记清除；并发 GC 仍未默认启用） | Tested（RA-1 标记清除） | Tested（RA-1） | Tested（RA-1 标记清除） | Tested（RA-1） |
+| **阻塞 TCP（`kiso/net/tcp`）** | Tested | Tested | Tested | Tested | Tested（Winsock） | Tested |
+| **非阻塞 TCP（`kiso/net/tcp_async`）** | Tested | Tested | Tested | Tested | Tested | Tested |
+| **Reactor（`kiso/reactor`）** | Tested（`kqueue`） | Tested（`epoll`） | Tested（`epoll`） | Tested（`kqueue`） | Unsupported | Unsupported |
+| **原生线程与通道（`kiso/thread`）** | Tested（16,384 控制块上限） | Tested（含 64 槽栈池与小对象缓存） | Unsupported | Unsupported | Unsupported | Unsupported |
+| **语言级 C ABI（`= c`）** | Tested（固定标量原型） | Tested（标量、`[]uint8`、`mio_ffi_indirect`） | Partial / 未独立覆盖 | Unsupported（无等价固定桥接） | Tested（静态 IAT 与动态标记） | Unsupported（在执行/lowering 拒绝） |
+| **共享库生成** | Tested（`--kind=dylib`） | Tested（`--shared`，含 `--linker native`） | Unsupported | Unsupported | Experimental / Tested（`--emit=dll`，仅 `int64` 无状态） | Unsupported |
+| **运行时 FFI（`kiso/ffi*`）** | Tested（`kiso/ffi/darwin`，含变参与聚合布局） | Tested（`kiso/ffi/linux`，glibc 2.34+；不可与线程混用） | Unsupported | Unsupported | Tested（`kiso/ffi` + `mio_native_ffi.dll`） | Unsupported |
 
-`Normal / Elevated / High / Critical` 是内部内存压力等级。`High / Balanced / Low` 三档 GC 模式仍属后续工作，不能作为已发布用户选项。
+> **说明：** V2.2.0 尚未进入正式 Release 流程，因此上表中的原生测试均处于 **Tested**（开发分支原生 CI）状态；**Verified（正式发行包）** 仅适用于已发布的 `v2.1.x` 三平台归档。
 
-详见 [M19 分代 GC](/docs/v2.2/internals/gc) 和 [内存预算与压力](/docs/v2.2/internals/memory-policy)。
+### M19 分代 GC 与并发 GC 边界 <FeatureBadge status="experimental" since="2.1" />
 
-### 工具链和 Playground
+`benchmarks/native-gc/m19c-acceptance.json` 记录的是 2026-10-26 的阶段状态：Darwin ARM64 单线程 `M19c` 独立功能为 `PASS`，但当时的 `m19_release_gate` 仍为 `BLOCKED`，历史 `M19b`（`full-race` 超时）为 `NOT_ACCEPTED`。
 
-本地 `mio` 正式发行包使用原生 CLI；V2.1 网页 Playground 使用同一正式标签构建的 Go Web 参考 VM。两种环境的执行路径和宿主能力不同。涉及文件、进程、TCP、原生测试和原生编译的示例需要在本机使用。
+虽然源码中已包含分代 GC、LOS（128 KiB 阈值）、预算/压力快照、`M19ef` 并发 Old Mark、SATB 与 Concurrent Sweep 相关实现，但**并发 Old GC 仅存在于 Darwin 内部路径且默认未启用**，也不能将 `M19c` 单项 `PASS` 表述为整个 `M19` 已通过验收。
 
-TCP 的公开接口为阻塞 IPv4，不提供 UDP、DNS、IPv6 或 TLS。并发 GC 内部入口也不等于普通 CLI 默认启用。
+`Normal / Elevated / High / Critical` 是内部内存压力等级；`High / Balanced / Low` 三档 GC 模式（M19f）尚未实施，不能作为公开用户选项。详见 [M19 分代 GC](/docs/v2.2/internals/gc) 和 [内存预算与压力](/docs/v2.2/internals/memory-policy)。
 
-### 版本依据
+### 工具链与 Playground 边界
 
-- [固定源码提交](https://github.com/mio-kobo/mio/tree/f8410f48ee69eb2bcd228eafe423b92fc1dd7d2f)
-- [M19c 验收记录](https://github.com/mio-kobo/mio/blob/f8410f48ee69eb2bcd228eafe423b92fc1dd7d2f/benchmarks/native-gc/m19c-acceptance.json)
-- [M19c 设计与限制](https://github.com/mio-kobo/mio/blob/f8410f48ee69eb2bcd228eafe423b92fc1dd7d2f/benchmarks/native-gc/M19c.md)
+本地原生 CLI（`mio`）默认走原生编译与进程启动流程；网页 Playground 使用基于 `v2.1.0` 构建的 Go Web 参考 VM，不包含 V2.2 新增的 `yuzuru`（V06）、`kiso/thread`、`kiso/reactor`、`kiso/net/tcp_async`、`kiso/ffi` 等能力，也不支持文件、进程或套接字操作。涉及 V2.2 新特性的示例均标注 `no-run`，需在本机使用 `Mio-2.2.0` 编译的 CLI 运行。
+
+### 版本依据（`Mio-2.2.0` 提交 `86d3e4a759b8190a0584c420d26557b45acb395f`）
+
+- `CHANGELOG.md`、`VERSION`（`2.2.0`）
+- `docs/parity/README.md`、`docs/concurrency.md`、`docs/async-networking.md`、`docs/runtime-abi.md`
+- `benchmarks/native-gc/m19c-acceptance.json`、`benchmarks/native-gc/M19c.md`
