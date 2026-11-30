@@ -1,5 +1,6 @@
 import { defineConfig } from 'fumadocs-mdx/config';
 import { remarkFeatureBadge, remarkRestoreFeatureBadge, rehypeFeatureBadgeToc, rehypeRestoreFeatureBadge } from './lib/feature-badge-mdx.mjs';
+import { remarkMermaid } from './lib/mermaid-mdx.mjs';
 import mio from './syntaxes/mio.tmLanguage.json';
 import { isPlaygroundCandidate } from './lib/mio-example-policy.mjs';
 
@@ -19,7 +20,7 @@ const mioPlaygroundTransformer = {
 
 export default defineConfig({
   mdxOptions: {
-    remarkPlugins: defaults => [remarkFeatureBadge, ...defaults, remarkRestoreFeatureBadge],
+    remarkPlugins: defaults => [remarkFeatureBadge, remarkMermaid, ...defaults, remarkRestoreFeatureBadge],
     rehypePlugins: defaults => [rehypeFeatureBadgeToc, ...defaults, rehypeRestoreFeatureBadge],
     rehypeCodeOptions: {
       themes: { light: 'github-light', dark: 'github-dark' },
