@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import Link from '@/src/lib/native-link';
 import { ReleaseShell } from '@/components/release-shell';
 import { pageMetadata } from '@/lib/seo';
 import { releasePlan } from '@/lib/releases.mjs';

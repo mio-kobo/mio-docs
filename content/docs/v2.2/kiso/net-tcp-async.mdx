@@ -1,0 +1,19 @@
+---
+title: kiso/net/tcp_async · 非阻塞 IPv4 TCP
+description: Mio V2.2 配合 kiso/reactor 使用的非阻塞 IPv4 TCP 客户端与服务端接口。
+---
+
+## 概览 <FeatureBadge status="new" since="2.2" /> <PlatformSupport showArch={true} systems={{ linux: { x86_64: "full", arm64: "full" }, macos: { arm64: "full", x86_64: "full" }, windows: { x86_64: "unsupported", arm64: "unsupported" } }} />
+
+`yobu "kiso/net/tcp_async";` 提供非阻塞 IPv4 TCP 套接字操作，通常与 [`kiso/reactor`](/docs/v2.2/kiso/reactor) 配合使用，复用 `kiso/net/tcp` 中的 `IPv4Address`。
+
+## 主要类型与函数
+
+- 句柄类型：`AsyncConnection`、`AsyncListener`；错误枚举 `AsyncError`。
+- `listen(address: tcp.IPv4Address, backlog: int64) -> ListenResult`：创建非阻塞监听套接字。
+- `accept(listener: AsyncListener) -> AcceptResult`：非阻塞接收新连接。
+- `connect(address: tcp.IPv4Address) -> ConnectResult`：发起非阻塞连接。
+- `finish_connect(connection: AsyncConnection) -> UnitResult`：在可写就绪后确认连接是否建立成功。
+- `read(connection: AsyncConnection, destination: []uint8, offset: int64, length: int64) -> ReadResult`：非阻塞读取数据到字节切片。
+- `write(connection: AsyncConnection, source: []uint8, offset: int64, length: int64) -> WriteResult`：非阻塞写入字节切片。
+- `close(connection: AsyncConnection) -> UnitResult` / `close_listener(listener: AsyncListener) -> UnitResult`：关闭连接或监听套接字。

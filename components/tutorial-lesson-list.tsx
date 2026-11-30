@@ -1,6 +1,6 @@
 'use client';
 
-import Link from 'next/link';
+import Link from '@/src/lib/native-link';
 import { ArrowRight, CircleCheck } from 'lucide-react';
 import { isTutorialLessonComplete, TUTORIAL_LESSONS } from '@/lib/tutorial-data';
 import { useTutorialProgress } from '@/lib/tutorial-progress';

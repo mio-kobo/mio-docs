@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import Link from '@/src/lib/native-link';
 import { downloadManifest, releasePlan } from '@/lib/releases.mjs';
 export function Downloads({version}:{version:string}) {
   const release = version === releasePlan.version && releasePlan.mode === 'prepared' ? undefined : downloadManifest.releases.find(r => r.version === version);

@@ -1,0 +1,26 @@
+---
+import Document from '../../../layouts/Document.astro';
+import { DocIsland } from '../../../components/doc-island';
+import { docMetadata, docRedirect } from '../../../lib/render-doc';
+import { chineseDocSlugs } from '../../../lib/routes';
+import { source } from '../../../lib/source';
+import { docsUrl } from '@/lib/versions.mjs';
+
+export function getStaticPaths() {
+  const chinese = chineseDocSlugs().map(slugs => ({ slugs, locale: 'zh-CN' }));
+  const localized = source.getPages().filter(page => page.locale && page.locale !== 'zh-CN')
+    .map(page => ({ slugs: page.slugs, locale: page.locale! }));
+  return [...chinese, ...localized].map(({ locale, slugs }) => ({
+    params: { lang: locale, slug: slugs.join('/') || undefined },
+    props: { locale, slugs },
+  }));
+}
+const { locale, slugs } = Astro.props;
+const redirect = locale === 'zh-CN' ? docRedirect(slugs) ?? docsUrl(slugs) : undefined;
+const metadata = redirect
+  ? { title: '文档入口已更新', robots: { index: false, follow: true }, alternates: { canonical: `${redirect}/` } }
+  : docMetadata(slugs, locale);
+---
+<Document locale={locale} metadata={metadata}>
+  <DocIsland client:load pathname={Astro.url.pathname} slugs={slugs} locale={locale} redirect={redirect} />
+</Document>

@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { usePathname } from 'next/navigation';
+import { usePathname } from 'fumadocs-core/framework';
 import { versionNoticeKey } from './docs-shell';
 export function VersionNotice() {
   const pathname = usePathname();

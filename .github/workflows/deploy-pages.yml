@@ -47,7 +47,7 @@ jobs:
           BASE_URL=http://127.0.0.1:3210 npm run test:release
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: out
+          path: dist
 
   deploy:
     needs: build

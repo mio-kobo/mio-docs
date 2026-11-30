@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import Link from '@/src/lib/native-link';
 import { ArrowUpRight } from 'lucide-react';
 import { releasePlan } from '@/lib/releases.mjs';
 export function ReleaseLinks() {

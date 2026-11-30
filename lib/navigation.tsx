@@ -1,5 +1,5 @@
 import type { BaseLayoutProps } from 'fumadocs-ui/layouts/shared';
-import Image from 'next/image';
+import Image from '@/src/lib/native-image';
 import logo from '@/app/icon.png';
 export const sections = [
   { title: 'Getting Started', label: '开始使用', url: '/docs/getting-started', description: '安装 Mio v2.0.0，运行第一个程序。' },

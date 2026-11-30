@@ -3,7 +3,7 @@ import type { DefaultSearchDialogProps } from 'fumadocs-ui/components/dialog/sea
 import { SearchDialog, SearchDialogOverlay, SearchDialogContent, SearchDialogHeader, SearchDialogIcon, SearchDialogInput, SearchDialogClose, SearchDialogList, SearchDialogFooter, TagsList, TagsListItem } from 'fumadocs-ui/components/dialog/search';
 import { useDocsSearch } from 'fumadocs-core/search/client';
 import { versionSearchClient } from '@/lib/static-search';
-import { usePathname } from 'next/navigation';
+import { usePathname } from 'fumadocs-core/framework';
 import { useState } from 'react';
 import { defaultVersion, getVersion, parseDocsPath, versions, versionLabel } from '@/lib/versions.mjs';
 export function VersionSearchDialog(props: DefaultSearchDialogProps) {

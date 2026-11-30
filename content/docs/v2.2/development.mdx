@@ -1,0 +1,39 @@
+---
+title: V2.2 版本与验证状态
+description: Mio-2.2.0 开发分支的源码基线、六平台支持矩阵与已知边界。
+---
+
+## 开发预览基线
+
+本目录对应 `mio-kobo/mio` 仓库的 `Mio-2.2.0` 分支开发预览（源码提交 `86d3e4a759b8190a0584c420d26557b45acb395f`），**尚未正式发布**。站点默认稳定版本仍为 [V2.1](/docs/v2.1)。
+
+| 功能 | Mio-2.2.0 开发范围 |
+| --- | --- |
+| 原生工具链 | 六平台 Native AOT（主平台 `darwin-arm64`、`linux-amd64`；次级 `linux-arm64`、`darwin-amd64`、`windows-amd64`、`windows-arm64`） |
+| 并发与事件循环 | `yuzuru` 所有权转移、`kiso/thread`（`linux-amd64`）、`kiso/reactor`（`epoll`/`kqueue`）与 `kiso/net/tcp_async` |
+| 共享库与 C FFI | `--shared` / `--kind=dylib` / `--emit=dll`、`--linker=native|system` 与 `kiso/ffi` |
+| 格式化与 LSP | `mio fmt`（含导入整理）与 MioCore LSP 重命名/格式化/代码操作 |
+
+上述范围来自 [正式版 CI](https://github.com/mio-kobo/mio/actions/runs/42384976176) 和 [发布页](https://github.com/mio-kobo/mio/releases/tag/v2.1.0) 的验证报告。逐功能说明见 [验证与来源](/docs/v2.2/tooling/verification)。
+
+### M19 的阶段证据 <FeatureBadge status="experimental" since="2.1" />
+
+`benchmarks/native-gc/m19c-acceptance.json` 是 2026-10-26 的历史记录：M19c 独立功能为 `PASS`，当时的 M19 总门禁为 `BLOCKED`，M19b 历史整体验收为 `NOT_ACCEPTED`。这些字段只描述该次验收，不能直接作为当前总门禁结论。
+
+v2.1.0 包含分代 GC、LOS、预算、并发 Old Mark、SATB 与 Concurrent Sweep 相关源码及 E6 测试。三平台发布 CI 不覆盖全部长期并发 GC 接纳；本轮没有取得可证明 M19 整体已接纳的新报告，仍按实验性能力介绍。
+
+`Normal / Elevated / High / Critical` 是内部内存压力等级。`High / Balanced / Low` 三档 GC 模式仍属后续工作，不能作为已发布用户选项。
+
+详见 [M19 分代 GC](/docs/v2.2/internals/gc) 和 [内存预算与压力](/docs/v2.2/internals/memory-policy)。
+
+### 工具链和 Playground
+
+本地 `mio` 正式发行包使用原生 CLI；V2.1 网页 Playground 使用同一正式标签构建的 Go Web 参考 VM。两种环境的执行路径和宿主能力不同。涉及文件、进程、TCP、原生测试和原生编译的示例需要在本机使用。
+
+TCP 的公开接口为阻塞 IPv4，不提供 UDP、DNS、IPv6 或 TLS。并发 GC 内部入口也不等于普通 CLI 默认启用。
+
+### 版本依据
+
+- [固定源码提交](https://github.com/mio-kobo/mio/tree/f8410f48ee69eb2bcd228eafe423b92fc1dd7d2f)
+- [M19c 验收记录](https://github.com/mio-kobo/mio/blob/f8410f48ee69eb2bcd228eafe423b92fc1dd7d2f/benchmarks/native-gc/m19c-acceptance.json)
+- [M19c 设计与限制](https://github.com/mio-kobo/mio/blob/f8410f48ee69eb2bcd228eafe423b92fc1dd7d2f/benchmarks/native-gc/M19c.md)

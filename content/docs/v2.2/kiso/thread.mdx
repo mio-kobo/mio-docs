@@ -1,0 +1,38 @@
+---
+title: kiso/thread · 原生线程与通道
+description: Mio V2.2 的原生线程启动、汇合与 MPMC 零拷贝通道（当前支持 linux-amd64）。
+---
+
+## 概览 <FeatureBadge status="new" since="2.2" /> <PlatformSupport showArch={true} systems={{ linux: { x86_64: "full" }, macos: { arm64: "unsupported", x86_64: "unsupported" }, windows: { x86_64: "unsupported", arm64: "unsupported" } }} />
+
+`yobu "kiso/thread";` 提供原生线程启动、汇合与有界多生产者多消费者通道 `Channel<T>`。该模块当前仅在 `linux-amd64` 上可用；其余五个原生目标会在编译期或运行期 fail-closed 拒绝，不会静默回退到单线程执行。
+
+## 主要接口
+
+### 线程生命周期
+
+- `start(entry: () -> int64) -> int64`：启动新线程执行无参入口函数，返回线程句柄或负错误码。
+- `join(handle: int64) -> int64`：等待线程结束并返回其 `int64` 退出值。
+- `join_checked(handle: int64) -> JoinResult`：返回带错误状态的结构化汇合结果。
+
+### 有界通道 `Channel<T>`
+
+- `channel_new<T>(capacity: int64, filler: T) -> Channel<T>` / `channel_new_checked<T>(...) -> ChannelResult<T>`：创建指定容量的通道。
+- `send<T>(channel: Channel<T>, value: T) -> SendResult<T>`：发送值（推荐配合 `yuzuru` 零拷贝移交所有权）；若通道已关闭，通过 `SendResult.back` 将值归还发送方。
+- `receive<T>(channel: Channel<T>) -> Received<T>`：阻塞接收，直到获取元素或通道关闭且排空。
+- `close<T>(channel: Channel<T>) -> int64`：关闭通道并唤醒所有阻塞发送/接收方。
+- `destroy<T>(channel: Channel<T>) -> int64`：释放通道底层控制块。
+
+```mio title="ChannelDemo.mio" no-run
+yobu "kiso/thread";
+
+kaku ch = thread.channel_new(4, [0]);
+kaku data = [10, 20, 30];
+kaku sent = thread.send(ch, yuzuru data);
+moshi (sent.sent) {
+    kaku got = thread.receive(ch);
+    moshi (got.ok) { chant(len(got.value)); }
+}
+thread.close(ch);
+thread.destroy(ch);
+```

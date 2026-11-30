@@ -1,0 +1,5 @@
+@source '../../app';
+@source '../../components';
+@source '../../lib';
+@source '../../content/docs';
+@source '../../node_modules/fumadocs-ui/dist';

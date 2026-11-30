@@ -1,0 +1,34 @@
+---
+title: 并发与 yuzuru 所有权转移
+description: Mio V2.2 的 yuzuru 显式所有权转移语义、静态隔离规则与诊断码。
+---
+
+## yuzuru 所有权转移 <FeatureBadge status="new" since="2.2" />
+
+Mio V2.2 引入保留关键字 `yuzuru`（语言版本 V06），用于在线程间**零拷贝**移交对象图所有权。`yuzuru` 是前缀运算符，只接受单个局部变量名作为操作数：
+
+```mio title="Transfer.mio" no-run
+yobu "kiso/thread";
+
+kaku payload = [1, 2, 3];
+kaku ch = thread.channel_new(4, [0]);
+kaku res = thread.send(ch, yuzuru payload);
+```
+
+- **不改变普通赋值**：`a = b`、`f(a)` 与 `kaesu a` 保持原有别名语义，没有隐式 move。
+- **零拷贝**：运行时 `yuzuru x` 仅读取引用，不复制数组、Map 或结构体内部节点。
+- **失败归还**：若 `thread.send` 因通道关闭失败，被转移的对象图会通过 `SendResult.back` 返回给发送方，原变量 `payload` 在两条路径上均视为已失效。
+
+## 静态限制与诊断码
+
+编译器对包含 `yuzuru` 的函数执行流敏感所有权与跨函数效应分析，下列情况会在编译期报错：
+
+| 诊断码 | 含义 |
+| --- | --- |
+| `E0103` | `yuzuru` 操作数不是单个变量名（如写了 `yuzuru a.b`、`yuzuru a[0]` 或 `yuzuru f(x)`） |
+| `E0701` | 操作数不可转移（例如函数参数、常量、被闭包捕获的变量、被函数引用的顶层变量，或已逃逸到全局/未摘要外部调用的对象） |
+| `E0702` | 转移后继续使用原变量（含分支、循环下一轮迭代路径） |
+| `E0703` | 对同一变量执行重复转移 |
+| `E0704` | 转移时仍存在指向同一对象图的活跃别名变量 |
+
+详见 [`kiso/thread`](/docs/v2.2/kiso/thread) 与设计说明 `docs/concurrency.md`。

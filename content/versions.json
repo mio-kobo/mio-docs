@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "verifiedOn": "2026-11-26",
+  "verifiedOn": "2026-11-30",
   "defaultVersion": "v2.1",
   "versions": [
     {
@@ -66,6 +66,22 @@
         "cliVersion": "mio v2.1.2"
       },
       "frozen": true
+    },
+    {
+      "id": "v2.2",
+      "version": "2.2",
+      "status": "Development",
+      "maintenance": "preview",
+      "locales": [
+        "zh-CN"
+      ],
+      "release": null,
+      "source": {
+        "commit": "86d3e4a759b8190a0584c420d26557b45acb395f",
+        "ref": "Mio-2.2.0",
+        "cliVersion": "mio v2.2.0-dev"
+      },
+      "frozen": false
     }
   ]
 }

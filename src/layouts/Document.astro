@@ -1,0 +1,47 @@
+---
+import type { SiteMetadata } from '@/lib/seo';
+import { SkipLink } from '@/components/skip-link';
+import icon from '@/app/icon.png';
+import '@/app/globals.css';
+import '../lib/tailwind.css';
+
+interface Props {
+  locale?: string;
+  metadata?: SiteMetadata;
+  home?: boolean;
+}
+
+const { locale = 'zh-CN', metadata = {}, home } = Astro.props;
+const defaultTitle = 'Mio · 澪光文档';
+const pageTitle = typeof metadata.title === 'string' ? metadata.title : defaultTitle;
+const title = metadata.title && !home ? `${pageTitle} · Mio` : pageTitle;
+const description = metadata.description ?? 'Mio 编程语言中文文档：安装、渐进式教程、语言参考、Kiso 基础库与开发工具。';
+const absolute = (url: string | URL) => new URL(url, Astro.site).href;
+const { robots, openGraph } = metadata;
+const canonicalUrl = metadata.alternates?.canonical;
+const graphTitle = typeof openGraph?.title === 'string' ? openGraph.title : pageTitle;
+const graphType = openGraph && 'type' in openGraph ? openGraph.type : undefined;
+---
+<!doctype html>
+<html lang={locale}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <link rel="icon" href={icon.src} />
+    {canonicalUrl && <link rel="canonical" href={absolute(canonicalUrl)} />}
+    {robots && typeof robots !== 'string' && <meta name="robots" content={`${robots.index !== false ? 'index' : 'noindex'}, ${robots.follow !== false ? 'follow' : 'nofollow'}`} />}
+    {openGraph && <>
+      <meta property="og:title" content={graphTitle} />
+      <meta property="og:description" content={openGraph.description ?? description} />
+      {openGraph.url && <meta property="og:url" content={absolute(openGraph.url)} />}
+      {openGraph.locale && <meta property="og:locale" content={openGraph.locale} />}
+      {graphType && <meta property="og:type" content={graphType} />}
+    </>}
+  </head>
+  <body class="flex min-h-screen flex-col">
+    <SkipLink />
+    <slot />
+  </body>
+</html>

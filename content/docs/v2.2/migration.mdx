@@ -1,0 +1,39 @@
+---
+title: 从 V2.1 到 V2.2
+description: Mio-2.2.0 相对 V2.1.2 的语言、标准库、CLI 与运行时变化及迁移注意事项。
+---
+
+## 概览
+
+本页对照 [V2.1（v2.1.2）](/docs/v2.1) 与 `Mio-2.2.0` 开发分支（`86d3e4a`）。
+
+| 范围 | V2.1.2 | V2.2.0（开发预览） |
+| --- | --- | --- |
+| 保留关键字 | 18 个（V05） | 新增 `yuzuru`（语言版本 V06） |
+| C ABI 语法 | 无语言级语法 | 支持 `= c "<lib>" "<sym>"` 与 `export "<sym>"` |
+| Native AOT 目标 | 3 个（`darwin-arm64`、`linux-amd64`、`windows-amd64`） | 6 个（新增 `linux-arm64`、`darwin-amd64`、`windows-arm64`） |
+| 并发与通道 | 无用户级并发原语 | 新增 `kiso/thread`（`linux-amd64`）与 `yuzuru` 零拷贝传递 |
+| 事件循环与异步网络 | 仅阻塞 IPv4 TCP（`kiso/net/tcp`） | 新增 `kiso/reactor` 与 `kiso/net/tcp_async` |
+| 原生 FFI 库 | 无标准库级接口 | 新增 `kiso/ffi`、`kiso/ffi/linux`、`kiso/ffi/darwin` |
+| 既有包扩展 | — | `os.getenv`、`encoding/binary` 写入与 patch、`mochi.has_win64_c` |
+| CLI 格式化与链接 | 无 `fmt`，无共享库构建选项 | 新增 `mio fmt`；`mio build` 支持 `--shared`、`--kind`、`--linker` 等 |
+| MioCore LSP | 仅基础导航与诊断 | 新增 `rename`、格式化与 `source.organizeImports` |
+
+## 破坏性变化与语法迁移
+
+### 1. `yuzuru` 成为完全保留关键字 <FeatureBadge status="new" since="2.2" />
+
+自语言版本 V06 起，`yuzuru` 不再允许用作变量名、函数名、结构体字段、参数名或模块别名。如果旧代码中存在名为 `yuzuru` 的标识符，需要重命名后才能在 V2.2 中通过词法与语法检查。
+
+### 2. 新增 C ABI 声明与导出语法 <FeatureBadge status="new" since="2.2" />
+
+- 外部函数声明：`waza add(a: int32, b: int32) -> int32 = c "libmath.so" "add_i32";`
+- 共享库符号导出：`koukai waza my_add(a: int32, b: int32) -> int32 export "my_add" { kaesu a + b; }`
+
+上述语法仅适用于标量与 `cptr` 类型，泛型函数不支持 `export`。在未开启 C ABI 支持的目标或 Go 参考 VM 上调用外部 C 符号会触发 `E_CABI` 或 `E_FFI_RUNTIME`。
+
+## 工具链与工作流变化
+
+- **代码格式化**：现在可以直接使用 `mio fmt .` 统一缩进（4 空格）并自动整理 `yobu` 导入；在 CI 中可使用 `mio fmt --check .`。
+- **共享库编译**：构建 Linux `.so` 或 macOS `.dylib` 时，使用 `mio build --shared` 或 `mio build --kind=dylib --export <source=symbol>`；若显式指定 `--linker native` 而目标不支持原生链接，CLI 会直接报错而不会静默回退到系统链接器。
+- **LSP 与编辑器**：VS Code 等支持标准 LSP 的客户端现在可以直接使用 `MioCore` 提供的重命名（Rename）、文档格式化与 Organize Imports 代码操作。

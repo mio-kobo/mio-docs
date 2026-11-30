@@ -71,9 +71,11 @@ test('static production routes, redirects, untranslated 404 and version-isolated
   const redirectHtml = await response.text();
   assert.ok(redirectHtml.includes(`/docs/${registry.defaultVersion}/`));
   assert.ok(redirectHtml.includes('继续阅读文档'));
-  for (const path of ['/docs/v1.0/','/docs/v2.0/','/docs/v2.1/','/docs/v2.1/kiso/encoding-json/','/docs/v1.0/learn/variables/','/docs/v2.0/learn/grammer/','/docs/v2.0/development/']) {
+  for (const path of ['/docs/v1.0/','/docs/v2.0/','/docs/v2.1/','/docs/v2.2/','/docs/v2.2/getting-started/','/docs/v2.1/kiso/encoding-json/','/docs/v1.0/learn/variables/','/docs/v2.0/learn/grammer/','/docs/v2.0/development/']) {
     const r = await fetch(new URL(path,base)); assert.equal(r.status,200,path);
-    const html = await r.text(); assert.ok(html.includes(path.includes('v1.0') ? 'EOL' : path.includes('v2.1') ? 'Development' : 'Stable'));
+    const html = await r.text(); const version=registry.versions.find(v=>v.id===parseDocsPath(path)?.version);
+    assert.ok(html.includes(`V${version.version} · ${version.status}`),path);
+    if(version.status==='Development') assert.match(html,/<meta name="robots" content="noindex/u);
   }
   for (const path of ['/docs/v3.1.2/','/docs/v1.0/development/','/en/docs/v1.0/learn/variables/','/ja/docs/v2.0/learn/grammer/']) assert.equal((await fetch(new URL(path,base))).status,404,path);
   const { versionSearchClient } = await import('../lib/static-search.ts');

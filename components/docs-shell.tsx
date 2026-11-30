@@ -2,7 +2,7 @@
 import { FeatureSidebarProvider, featureSidebarSlots } from './feature-sidebar';
 import { DocsLayout } from 'fumadocs-ui/layouts/docs';
 import { findPath, findProjection, type Folder, type Root } from 'fumadocs-core/page-tree';
-import { usePathname } from 'next/navigation';
+import { usePathname } from 'fumadocs-core/framework';
 import type { ReactNode } from 'react';
 import { layoutOptions, sections } from '@/lib/navigation';
 import { docsUrl, getVersion, parseDocsPath, versionLabel } from '@/lib/versions.mjs';

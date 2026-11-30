@@ -1,0 +1,42 @@
+---
+title: 既有标准库的变化
+description: Mio V2.2 与 V2.1 新增的公开函数、内部工具包与原有模块行为边界。
+---
+
+## V2.2 新增与增量变化 <FeatureBadge status="updated" since="2.2" />
+
+对照 `v2.1.2` 与 `Mio-2.2.0`，除新增 [`kiso/thread`](/docs/v2.2/kiso/thread)、[`kiso/reactor`](/docs/v2.2/kiso/reactor)、[`kiso/net/tcp_async`](/docs/v2.2/kiso/net-tcp-async) 与 [`kiso/ffi`](/docs/v2.2/kiso/ffi) 外，既有标准库模块也有以下扩展：
+
+### `kiso/os`：`getenv` <FeatureBadge status="new" since="2.2" />
+
+新增 `getenv(name: string) -> string`，用于读取指定环境变量的字符串值。
+
+### `kiso/encoding/binary`：写入与原地修补 <FeatureBadge status="new" since="2.2" />
+
+- `binary.mio` 新增定点整数写入函数：`write_u8`、`write_u16_le` / `write_u16_be`、`write_u32_le` / `write_u32_be`、`write_i8`、`write_i16_le` / `write_i16_be`、`write_i32_le` / `write_i32_be`、`write_i64_le` / `write_i64_be`。
+- `stream.mio` 新增 `BinaryWriter` 原地回填函数：`writer_patch_u16_le` / `writer_patch_u16_be` 与 `writer_patch_u32_le` / `writer_patch_u32_be`。
+
+### `kiso/encoding/mochi` 与 `kiso/encoding/win64c` <FeatureBadge status="new" since="2.2" />
+
+- `kiso/encoding/mochi` 新增 `has_win64_c(file: File) -> bool`，用于判断 Mochi 文件是否包含 Windows x64 C ABI 原型元数据。
+- 新增内部原型编码模块 `kiso/encoding/win64c`（`prefix = "$win64c|"`、`valid_name`、`descriptor`、`native_signature` 等）。
+
+### 内部 AOT 与 Runtime 包扩展 <FeatureBadge status="updated" since="2.2" />
+
+为支撑六平台 AOT、共享库生成与多 Mutator 运行时，V2.2 在 `bunko/kiso/aot/` 与 `bunko/kiso/runtime/` 下新增了 `aot/{cabi,elf,elfdso,elfdyn,elfrel,linuxarm64,lowerlinux,lowerwin,lowerwinrt,machox64,pe,win64abi,winarm64,winconsole,x86_64}` 及 `runtime/{abi,cpu,gc,ir,os,target}`，这些属于编译器与运行时内部模块，不构成应用层稳定 API。
+
+---
+
+## V2.1 既有增量记录（沿用）
+
+### kiso/string：`trim_space` <FeatureBadge status="new" since="2.1" />
+
+签名：`trim_space(value: string) -> string`，从 UTF-8 文本两端移除 ASCII 空白及部分 Unicode 空白码点。
+
+### kiso/fs：`is_character_device` <FeatureBadge status="new" since="2.1" />
+
+签名：`is_character_device(path: string) -> bool`，通过扩展的 NativeFS stat 状态判断字符设备。
+
+### kiso/math：`fail` <FeatureBadge status="new" since="2.1" />
+
+签名：`fail(message: string) -> unit`，封装运行时失败通道，用于输出结构化 stderr 诊断后终止。

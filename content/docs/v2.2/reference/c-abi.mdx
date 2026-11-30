@@ -1,0 +1,30 @@
+---
+title: C ABI 声明与符号导出
+description: Mio V2.2 的外部 C 函数声明（= c）与共享库导出（export）语法及类型映射。
+---
+
+## 外部 C 函数声明 <FeatureBadge status="new" since="2.2" />
+
+Mio V2.2 支持在函数签名末尾通过 `= c "<库或标记>" "<C符号名>"` 绑定原生 C 函数，仅允许使用标量类型与不透明指针 `cptr`：
+
+```mio title="CImport.mio" no-run
+waza c_abs(value: int32) -> int32 = c "libc.so.6" "abs";
+```
+
+- **参数与返回值限制**：支持 `int8`、`uint8`、`int16`、`uint16`、`int32`、`uint32`、`int64`、`uint64`、`rune`、`float32`、`float64`、`cptr` 及返回位置 `unit`。不支持可变参数 `...`、裸 `bool`、字符串、数组、Map 或闭包。
+- **不透明指针 `cptr`**：表示原生 C 指针，不由 GC 追踪，也不允许在语言层直接解引用或进行指针算术。
+
+## 共享库符号导出 <FeatureBadge status="new" since="2.2" />
+
+配合 `mio build --shared` 或 `--kind=dylib` / `--emit=dll`，可以使用 `export "<symbol>"` 将公开非泛型函数导出为 C ABI 入口：
+
+```mio title="CExport.mio" no-run
+koukai waza mio_add(a: int32, b: int32) -> int32 export "mio_add" {
+    kaesu a + b;
+}
+```
+
+- 必须搭配 `koukai waza`，且不能包含泛型类型参数。
+- 语法错误或目标平台不支持 C ABI 时，编译器报告 `E_CABI`；在 Go 参考 VM 上执行 C 声明会报告 `E_FFI_RUNTIME`。
+
+相关命令行链接选项见 [Native CLI](/docs/v2.2/tooling/native-cli)，运行时动态加载见 [`kiso/ffi`](/docs/v2.2/kiso/ffi)。

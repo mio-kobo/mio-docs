@@ -1,0 +1,24 @@
+---
+title: kiso/reactor · 事件循环
+description: Mio V2.2 基于 epoll 与 kqueue 的原生就绪通知接口。
+---
+
+## 概览 <FeatureBadge status="new" since="2.2" /> <PlatformSupport showArch={true} systems={{ linux: { x86_64: "full", arm64: "full" }, macos: { arm64: "full", x86_64: "full" }, windows: { x86_64: "unsupported", arm64: "unsupported" } }} />
+
+`yobu "kiso/reactor";` 提供非阻塞 I/O 就绪事件循环抽象，在 Linux（`linux-amd64`、`linux-arm64`）上基于 `epoll`，在 macOS（`darwin-arm64`、`darwin-amd64`）上基于 `kqueue`。Windows 目标当前未实现 Reactor，调用会显式失败。
+
+## 常量与类型
+
+- 关注掩码常量：`readable = 1`、`writable = 2`、`max_events = 64`、`slot_limit = 1048576`。
+- 核心类型：`Reactor`、`Operation`、`Event`、`ReactorError` 及结果包装 `OpenResult`、`SubmitResult`、`PollResult`、`UnitResult`。
+
+## 主要函数
+
+- `open() -> OpenResult`：创建并初始化一个 Reactor 实例。
+- `submit(reactor: Reactor, handle: resource, interest: int64) -> SubmitResult`：注册句柄与关注事件。
+- `update(reactor: Reactor, operation: Operation, handle: resource, interest: int64) -> UnitResult`：更新已注册操作的关注事件。
+- `cancel(reactor: Reactor, operation: Operation, handle: resource) -> UnitResult`：取消事件监听。
+- `poll(reactor: Reactor, timeout_ms: int64, max: int64) -> PollResult`：等待并批量获取就绪事件。
+- `wake(reactor: Reactor) -> UnitResult`：跨线程唤醒阻塞中的 `poll`。
+- `live(reactor: Reactor, operation: Operation) -> bool` / `current(reactor: Reactor, event: Event) -> bool`：检查操作或事件代际是否仍有效。
+- `close(reactor: Reactor) -> UnitResult`：关闭并释放 Reactor 资源。

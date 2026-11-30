@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { validateRegistry, registry, compareVersions } from '../lib/versions.mjs';
-import { releasePlan, downloadManifest, validateReleasePlan } from '../lib/releases.mjs';
+import { releasePlan, downloadManifest, stableDownload, validateReleasePlan } from '../lib/releases.mjs';
 test('exact patch versions coexist with the stable minor URL and sort numerically', () => {
  const r=structuredClone(registry);
  for(const version of ['2.0.0','2.0.1','2.1.0']) r.versions.push({...r.versions[1],id:`v${version}`,version,status:'Development',maintenance:'preview',release:null,frozen:false});
  assert.doesNotThrow(()=>validateRegistry(r));
  assert.deepEqual(['2.1.0','2.0.1','2.0.0'].sort(compareVersions),['2.0.0','2.0.1','2.1.0']);
- assert.equal(r.defaultVersion,'v2.0');
+ assert.equal(r.defaultVersion,registry.defaultVersion);
 });
 test('published minor URL requires a frozen stable default, matching release identity and artifacts', () => {
  assert.doesNotThrow(()=>validateReleasePlan());
@@ -22,14 +22,14 @@ test('published minor URL requires a frozen stable default, matching release ide
  }
  for (const change of [
   r => { r.defaultVersion='v1.0'; },
-  r => { r.versions.find(v=>v.id==='v2.0').frozen=false; },
-  r => { r.versions.find(v=>v.id==='v2.0').status='Legacy'; },
+  r => { r.versions.find(v=>v.id===releasePlan.docsVersion).frozen=false; },
+  r => { r.versions.find(v=>v.id===releasePlan.docsVersion).status='Legacy'; },
  ]) {
   const r=structuredClone(registry);change(r);
   assert.throws(()=>validateReleasePlan(releasePlan,r,downloadManifest));
  }
  const artifacts=structuredClone(downloadManifest);
- artifacts.releases=artifacts.releases.filter(r=>r.docsVersion!=='v2.0');
+ artifacts.releases=artifacts.releases.filter(r=>r.docsVersion!==releasePlan.docsVersion);
  assert.throws(()=>validateReleasePlan(releasePlan,registry,artifacts),/downloads/);
 });
 test('RC requires prerelease evidence and never becomes the stable default', () => {
@@ -41,12 +41,14 @@ test('RC requires prerelease evidence and never becomes the stable default', () 
 test('promotion fails closed without final acceptance, exact Stable docs and verified artifacts', () => {
  assert.equal(releasePlan.mode,'published');
  assert.throws(()=>validateReleasePlan({...releasePlan,mode:'live'}));
- const r=structuredClone(registry), p={...releasePlan,mode:'live',docsVersion:'v2.0.0'};
- const v={...r.versions[1],id:'v2.0.0',version:'2.0.0',status:'Stable',frozen:true,release:{tag:'v2.0.0',url:'https://github.com/mio-kobo/mio/releases/tag/v2.0.0',publishedAt:'2026-10-21T00:00:00Z',prerelease:false}};
+ const r=structuredClone(registry), p={...releasePlan,mode:'live',docsVersion:`v${releasePlan.version}`};
+ const series=r.versions.find(v=>v.id===releasePlan.docsVersion);
+ const v={...series,id:p.docsVersion,version:releasePlan.version};
+ const artifactsWithoutExactSnapshot=structuredClone(downloadManifest);
  r.versions.push(v);r.defaultVersion=v.id;
- assert.throws(()=>validateReleasePlan(p,r,downloadManifest));
+ assert.throws(()=>validateReleasePlan(p,r,artifactsWithoutExactSnapshot));
  p.acceptance={status:'passed',sourceCommit:v.source.commit,reviewer:'fixture',reviewedAt:'2026-10-21T00:00:00Z',evidence:'fixture.json'};
- assert.throws(()=>validateReleasePlan(p,r,downloadManifest),/downloads/);
+ assert.throws(()=>validateReleasePlan(p,r,artifactsWithoutExactSnapshot),/downloads/);
  assert.throws(()=>validateReleasePlan({...releasePlan,mode:'prepared'},r,downloadManifest),/stable entry/);
  const artifacts=structuredClone(downloadManifest);artifacts.releases[0].assets[0].sha256='fake';
  assert.throws(()=>validateReleasePlan(releasePlan,registry,artifacts),/asset/);
@@ -71,12 +73,23 @@ test('Stable activation cannot change the default with content-only review evide
 
 const base=process.env.BASE_URL;
 test('published routes, canonical, downloads and SEO promote V2 and exclude development and EOL', {skip:!base},async()=>{
- for(const path of ['/','/download','/download/2.0.0','/releases/2.0.0','/releases/2.0.0/migration']) {
+ for(const path of ['/','/download','/download/2.0.0',`/download/${releasePlan.version}`,'/releases/2.0.0','/releases/2.0.0/migration']) {
   const r=await fetch(new URL(path,base));assert.equal(r.status,200,path);const html=await r.text();
   assert.match(html,/rel="canonical"/);assert.equal((html.match(/<h1[ >]/g)??[]).length,1,path);
   assert.ok(!/<meta name="robots" content="noindex/.test(html));
-  if(path==='/download') assert.ok(html.includes('/releases/download/v2.0.0/'));
+  const download = path === '/download' ? stableDownload : downloadManifest.releases.find(item => path === `/download/${item.version}`);
+  if (download && path === '/download/2.0.0') {
+   assert.ok(html.includes(download.releaseUrl));
+   for (const asset of download.assets) assert.ok(html.includes(asset.sha256), asset.name);
+  } else if (download) {
+   for (const asset of download.assets) assert.ok(html.includes(asset.url), asset.name);
+  }
  }
- const map=await (await fetch(new URL('/sitemap.xml',base))).text();assert.ok(map.includes('/docs/v2.0'));assert.ok(map.includes('/releases/2.0.0'));assert.ok(!map.includes('/docs/v2.1'));assert.ok(!map.includes('/docs/v1.0'));
+ const map=await (await fetch(new URL('/sitemap.xml',base))).text();
+ assert.ok(map.includes('/releases/2.0.0/'));
+ assert.ok(map.includes(`/releases/${releasePlan.version}/`));
+ for (const version of registry.versions) {
+  assert.equal(map.includes(`/docs/${version.id}/`), ['Stable', 'Legacy'].includes(version.status), version.id);
+ }
  for(const query of ['tag=v1.0&tag=v2.0','tag=v2.0.0','tag=v1.0&locale=en']) assert.equal((await fetch(new URL(`/api/search?query=kaku&${query}`,base))).status,404);
 });

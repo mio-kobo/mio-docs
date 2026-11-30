@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import Link from 'next/link';
+import Link from '@/src/lib/native-link';
 import { HomeLayout } from 'fumadocs-ui/layouts/home';
 import { layoutOptions } from '@/lib/navigation';
 import { releasePlan } from '@/lib/releases.mjs';

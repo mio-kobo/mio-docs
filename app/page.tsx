@@ -1,8 +1,8 @@
-import Link from 'next/link';
+import Link from '@/src/lib/native-link';
 import { HomeLayout } from 'fumadocs-ui/layouts/home';
 import { ArrowRight, ArrowUpRight } from 'lucide-react';
 import { layoutOptions, sections } from '@/lib/navigation';
-import { HomeCode } from '@/components/home-code';
+import { HomeCode } from '@/src/components/home-code';
 import { defaultVersion, getVersion, versionLabel } from '@/lib/versions.mjs';
 import { ReleaseLinks } from '@/components/release-links';
 import { releasePlan } from '@/lib/releases.mjs';

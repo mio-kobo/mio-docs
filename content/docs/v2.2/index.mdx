@@ -1,0 +1,43 @@
+---
+title: Mio V2.2 · 开发预览
+description: Mio V2.2.0 的六平台 Native AOT、yuzuru 所有权转移、原生并发、事件循环、共享库与 C FFI。
+---
+
+Mio 是一门使用**日语罗马字关键字**的静态强类型编程语言。它以小巧的语言核心、明确的数值语义和按需导入的 **Bunko** 标准库为设计方向。
+
+V2.2（`Mio-2.2.0` 开发分支，当前基线提交 `86d3e4a759b8190a0584c420d26557b45acb395f`）在 [V2.1](/docs/v2.1) 的基础上，将 Native AOT 扩展到**六个平台目标**，引入显式所有权转移关键字 `yuzuru`（语言版本 V06）、`kiso/thread` 原生线程与通道、`kiso/reactor` / `kiso/net/tcp_async` 事件循环与非阻塞 TCP、动态库生成（`.dylib` / `.so` / `.dll`）与 C FFI，以及原生格式化命令 `mio fmt`。已经使用 V2.1 的读者可以直接查看 [从 V2.1 迁移到 V2.2](/docs/v2.2/migration)；当前开发状态与平台边界见 [V2.2 版本与验证状态](/docs/v2.2/development)。
+
+## V2.2 新增内容概览
+
+| 方向 | 主要变化 | 阅读入口 |
+| --- | --- | --- |
+| 语言与所有权 | 新增保留关键字 `yuzuru`（V06）实现零拷贝所有权转移；新增 `= c` 与 `export` C ABI 语法 | [并发与所有权](/docs/v2.2/reference/concurrency)、[C ABI 与 FFI](/docs/v2.2/reference/c-abi) |
+| Native AOT 六平台 | 扩展至 `darwin-arm64`、`linux-amd64`、`linux-arm64`、`darwin-amd64`、`windows-amd64`、`windows-arm64` | [Native AOT](/docs/v2.2/internals/native-aot) |
+| 并发与异步网络 | 新增 `kiso/thread`（`linux-amd64`）、`kiso/reactor`（`epoll`/`kqueue`）与 `kiso/net/tcp_async` | [Bunko 标准库](/docs/v2.2/kiso) |
+| 共享库与动态 FFI | 支持 `--shared` / `--kind=dylib` / `--emit=dll` 与纯 Mio ELF64 `ET_DYN` 链接器；新增 `kiso/ffi` | [Native CLI](/docs/v2.2/tooling/native-cli)、[kiso/ffi](/docs/v2.2/kiso/ffi) |
+| 格式化与 LSP | 新增 `mio fmt`（含导入整理）；LSP 支持 `rename`、格式化与 `source.organizeImports` | [Native CLI](/docs/v2.2/tooling/native-cli)、[MioCore LSP](/docs/v2.2/tooling/lsp) |
+
+## Mio 特性
+
+### 语法与关键字变化 <FeatureBadge status="updated" since="2.2" />
+
+Mio 使用 `kaku` 声明变量、`waza` 定义函数、`moshi` 表示条件判断、`kaesu` 返回结果。V2.2 保留现有语法，并新增两个核心扩展：
+
+- **保留关键字 `yuzuru`（V06）**：前缀所有权转移运算符 `yuzuru name`，用于在线程间零拷贝传递对象图并静态禁止转移后使用（`E0701`–`E0704`）。
+- **C ABI 外部绑定与导出**：支持 `waza sym(...) -> T = c "<lib>" "<symbol>";` 绑定外部 C 函数，以及 `koukai waza fn(...) -> T export "<symbol>" { ... }` 导出共享库符号。
+
+完整规则见 [语法与表达式](/docs/v2.2/reference/syntax)。
+
+### 六平台 Native AOT 与共享库 <FeatureBadge status="updated" since="2.2" />
+
+V2.2 将原生代码生成扩展到 Mach-O（`darwin-arm64`、`darwin-amd64`）、静态/动态 ELF（`linux-amd64`、`linux-arm64`）与 PE32+（`windows-amd64`、`windows-arm64`）。其中 `darwin-arm64` 和 `linux-amd64` 为主要运行时验证平台；`--shared` / `--kind=dylib` / `--emit=dll` 支持直接编译原生动态库并链接系统或第三方 C 库。
+
+### 原生并发、Reactor 与标准库 <FeatureBadge status="new" since="2.2" />
+
+- [`kiso/thread`](/docs/v2.2/kiso/thread)：提供 `start`、`join` 与带容量约束的 MPMC `Channel<T>`（当前在 `linux-amd64` 上可用，其余目标在编译期或运行期 fail-closed）。
+- [`kiso/reactor`](/docs/v2.2/kiso/reactor) 与 [`kiso/net/tcp_async`](/docs/v2.2/kiso/net-tcp-async)：基于 `epoll`（Linux）与 `kqueue`（macOS）的就绪通知与非阻塞 IPv4 TCP。
+- [`kiso/ffi`](/docs/v2.2/kiso/ffi)：提供跨平台原生内存缓冲区管理与运行时动态库加载（`ffi/linux`、`ffi/darwin` 与 Windows `mio_native_ffi.dll`）。
+
+## 阅读顺序
+
+先查看 [V2.2 版本与验证状态](/docs/v2.2/development) 和 [从 V2.1 迁移到 V2.2](/docs/v2.2/migration)，再按需查阅 [语言参考](/docs/v2.2/reference)、[Bunko 标准库](/docs/v2.2/kiso)、[开发工具](/docs/v2.2/tooling) 与 [内部实现](/docs/v2.2/internals)。

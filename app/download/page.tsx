@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import Link from '@/src/lib/native-link';
 import { ReleaseShell } from '@/components/release-shell';
 import { Downloads } from '@/components/downloads';
 import { stableDownload } from '@/lib/releases.mjs';

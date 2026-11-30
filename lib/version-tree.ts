@@ -1,7 +1,7 @@
 import { createElement } from 'react';
 import { FeatureBadge } from '@/components/feature-badge';
 import type { Root, Node } from 'fumadocs-core/page-tree';
-import { source } from './source';
+import { source } from '@/src/lib/source';
 import { versions } from './versions.mjs';
 export function getDocsTree(locale = 'zh-CN'): Root {
   const tree = source.getPageTree(locale);

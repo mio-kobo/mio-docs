@@ -1,0 +1,18 @@
+---
+title: kiso/ffi · 原生动态库与内存缓冲区
+description: Mio V2.2 的运行时动态库加载、符号绑定与受边界检查的原生内存视图。
+---
+
+## 概览 <FeatureBadge status="new" since="2.2" />
+
+Mio V2.2 提供标准库级的原生 FFI 支持，按平台划分为以下模块：
+
+- **`kiso/ffi`**：Windows AMD64 动态加载辅助入口（依赖随行 `mio_native_ffi.dll` 辅助库，提供 `open`、`symbol`、`close`、`release` 及原生缓冲区接口）。
+- **`kiso/ffi/linux`**：Linux AMD64 原生运行期动态库加载（`dlopen`/`dlsym` 封装）与受边界检查的原生内存缓冲区（`ffi.mio`、`memory.mio`）。
+- **`kiso/ffi/darwin`**：macOS ARM64 动态库加载、固定原型与可变参调用（`variadic.mio`）、结构体/联合体聚合布局计算（`aggregate.mio`）及原生内存缓冲区（`memory.mio`）。
+
+## 运行时边界
+
+- C ABI 仅传输标量（`int8`–`int64`、`uint8`–`uint64`、`float32`、`float64`、`rune`、`cptr`）及返回位置 `unit`。Mio 字符串、数组、Map 与闭包不会直接跨 ABI 传递。
+- Go 参考 VM 与未实现对应后端的目标会在编译期或运行期拒绝 FFI 调用。
+- 详细 ABI 规则与示例参见仓库文档 `docs/ffi-abi.md` 与 `docs/darwin-ffi-abi.md`。
