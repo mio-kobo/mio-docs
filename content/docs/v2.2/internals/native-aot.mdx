@@ -1,0 +1,95 @@
+---
+title: Native AOT · 从 M18 到 V2.2 六平台编译管线
+description: Mio V2.2.0 的六平台 Native AOT 架构、Mach-O/ELF/PE32+ 打包、纯 Mio 共享库链接与跨平台 Runtime 差异。
+---
+
+## Native AOT 演进与定位 <FeatureBadge status="updated" since="2.2" /> <PlatformSupport showArch={true} systems={{ macos: { arm64: "full", x86_64: "partial" }, linux: { x86_64: "full", arm64: "partial" }, windows: { x86_64: "partial", arm64: "partial" } }} />
+
+Mio Native AOT 的能力边界跨越了三个主要版本阶段，切勿将 V2.0 的历史 M18 自举链或 V2.1 的三平台基线直接等同于 V2.2 的六平台内部实现。
+
+### A. 历史实现（V2.0：`0ce04dd0`）
+- **V2.0 Go VM**：`cmd/mio` 使用 Go 源码前端生成 Mochi v14，并由 `internal/vm/vm.go` 解释执行，是早期默认开发路径。
+- **V2.0 Go AOT (`mochi-aot`)**：以 Go 实现读取 `.mochi` 并输出未签名 Darwin ARM64 Mach-O，作为原生语义对照。
+- **M18 多代自举**：验证的是 **`.mochi` → 原生 Mach-O** 的纯 Mio 后端固定点（Stage 1–4 字节一致，Stage 5 作为生成见证；正式协议托管堆 1 GiB）。M18 阶段源码前端与 LSP 仍为 Go 实现。
+
+### B. V2.1 工具链演进（`bootstrap-v2.1.0-seed.1`）
+- **纯 Mio Native CLI**：`selfhost/frontend/` 与 `selfhost/pipeline/` 将词法、语法、类型/所有权分析、Mochi 生成与 Native Lowering 串联，使 `mio build` / `run` / `exec` 默认走原生编译链。
+- **自举链**：在 `Mio-2.2.0`（`cd18c957`）仓库的 CI 与构建配置中，冷启动仍依赖可信二进制种子 **`bootstrap-v2.1.0-seed.1`**（`mio-v2.1.0-darwin-arm64`）；V2.2 尚未生成独立的 2.2.0 发布级固定点归档。
+
+### C. V2.2 当前实现（`Mio-2.2.0` 提交 `cd18c957`）
+V2.2 将 Native Lowering 与容器打包扩展至**六个目标平台**，并在核心后端引入原生共享库链接与两套隔离的 Runtime ABI（`RA-1`）：
+
+| 能力维度 | V2.2 真实实现 |
+| --- | --- |
+| **六大目标平台** | `darwin-arm64`, `linux-arm64`, `windows-arm64`, `linux-amd64`, `darwin-amd64`, `windows-amd64` |
+| **Native Lowering** | 三条后端主干：`bunko/kiso/aot/lower/`（ARM64）、`lowerlinux/`（x86-64 Linux/Darwin）、`lowerwin/`（x86-64 Windows） |
+| **容器打包** | `kiso/aot/macho/` & `machox64/`（Mach-O）、`kiso/aot/elf/`（ELF64）、`kiso/aot/pe/`（PE32+） |
+| **共享库与原生链接** | `darwin-arm64` `--kind=dylib`（`macho/dylib.mio`）；`linux-amd64` `--shared --linker native`（`elfrel` / `elfdso` / `elfdyn` 纯 Mio `ET_DYN` 链接器）；`windows-amd64` `--emit=dll`（无状态 `int64` DLL） |
+| **Runtime ABI (`RA-1`)** | ARM64 使用 `generational-v1`；x86-64 使用 `x64-marksweep-v1`，六平台 Runtime 并非完全一致 |
+
+---
+
+## D. V2.2 编译过程与六平台后端架构
+
+### 1. 源码到原生产物编译流程
+
+```mermaid
+flowchart TD
+    SRC[".mio 源码与工程配置"] --> FE["Pure Mio Frontend<br/>(selfhost/frontend/compiler.mio)"]
+    FE --> TC["Semantic & Ownership<br/>(checker, flow, generic, ownership)"]
+    TC --> CG["Mochi v16 Codegen<br/>(selfhost/codegen/compiler.mio, typed=hai)"]
+    CG --> DEC["Mochi Decoder<br/>(bunko/kiso/encoding/mochi/decode.mio)"]
+    DEC --> DISP["Target Dispatch<br/>(selfhost/pipeline/compiler.mio)"]
+    DISP --> ARM["ARM64 Lowering<br/>(lower/lower.mio, abi=0/1/2)"]
+    DISP --> X64L["x86-64 Linux/Darwin Lowering<br/>(lowerlinux/lowerlinux.mio)"]
+    DISP --> X64W["x86-64 Windows Lowering<br/>(lowerwin/lowerwin.mio)"]
+    ARM --> PKG1["Mach-O + sign / ELF64 / PE32+"]
+    X64L --> PKG2["ELF64 / ET_DYN (elfdyn) / Mach-O x64"]
+    X64W --> PKG3["PE32+ Exe / Stateless DLL"]
+```
+
+### 2. 六平台后端共享与分化拓扑
+
+```mermaid
+flowchart LR
+    subgraph ARM64["ARM64 共享主干 (bunko/kiso/aot/lower/lower.mio)"]
+        L_ARM["lower_program_abi()"]
+        L_ARM -- "abi = 0" --> D_ARM["darwin-arm64<br/>(macho + sign + dylib.mio)"]
+        L_ARM -- "abi = 1" --> L_ARM64["linux-arm64<br/>(linuxabi.mio -> elf.executable_aarch64)"]
+        L_ARM -- "abi = 2" --> W_ARM64["windows-arm64<br/>(winabi.mio -> pe.executable_machine(43620))"]
+    end
+
+    subgraph X86_LD["x86-64 Unix 主干 (bunko/kiso/aot/lowerlinux/)"]
+        L_X64["lowerlinux.mio"]
+        L_X64 --> L_AMD64["linux-amd64<br/>(compile_linux_amd64 + elfdyn + mutators.mio)"]
+        L_X64 --> D_AMD64["darwin-amd64<br/>(compile_darwin_amd64 + darwinabi + machox64)"]
+    end
+
+    subgraph X86_WIN["x86-64 Windows 独立主干 (bunko/kiso/aot/lowerwin/)"]
+        L_WIN["lowerwin.mio"] --> W_AMD64["windows-amd64<br/>(compile_windows_amd64 / compile_dynamic DLL)"]
+    end
+```
+
+---
+
+## E. 六平台后端实现差异
+
+| 目标平台 | Lowering 与打包路径 | 输出格式与链接机制 | Runtime Profile | 线程与同步 | 关键特征与限制 |
+| --- | --- | --- | --- | --- | --- |
+| **`darwin-arm64`** | `lower/lower.mio` (`abi=0`) + `macho/` + `sign/` | Mach-O 64 位可执行文件、`--kind=dylib`、内置 ad-hoc 签名 | `generational-v1` | `pthread` + `worker_roots` + `worker_alloc_lock` | 唯一通过 `M19c` 单线程 GC 验收；`M19ef` 并发 GC 仅内部实验 |
+| **`linux-arm64`** | `lower/lower.mio` (`abi=1`, `linuxabi.mio`) + `linuxarm64/` + `elf/` | ELF64 (`executable_aarch64`) | `generational-v1` | `Partial`（共享 ARM64 Lowering，缺少 Darwin 专属压测门禁） | 复用 ARM64 分代布局与 128 KiB LOS，但不走 Darwin `macho/sign` |
+| **`windows-arm64`** | `lower/lower.mio` (`abi=2`, `winabi.mio`) + `winarm64/` + `pe/` | PE32+ (`executable_machine(43620)`) | `generational-v1` | `Partial` | 复用 ARM64 指令生成，通过 `winabi.mio` 适配 Windows 系统调用与 IAT |
+| **`linux-amd64`** | `lowerlinux/lowerlinux.mio` + `elf/` + `elfrel/` + `elfdso/` + `elfdyn/` | ELF64 静态/动态可执行文件；`--shared --linker native` 纯 Mio `ET_DYN` | `x64-marksweep-v1` | 原生 `clone` + `arch_prctl(FS)` TLS + `futex` + 64 槽栈池 | 多线程与 `= c`（C ABI）互斥；`lowerlinux/gc.mio` 实为 8 GiB 预留 + 32 MiB 初始阈值 |
+| **`darwin-amd64`** | `lowerlinux/lowerlinux.mio` (`compile_darwin_amd64`) + `darwinabi.mio` + `machox64/` | Mach-O x86-64 可执行文件 | `x64-marksweep-v1` | `Unsupported`（显式拒绝：`UNSUPPORTED_THREADS_TARGET`） | 复用 `lowerlinux` 指令生成器，但通过 `darwinabi.mio` 映射 macOS 系统调用 |
+| **`windows-amd64`** | `lowerwin/lowerwin.mio` + `lowerwinrt/gc.mio` + `pe/` | PE32+ 可执行文件；`--emit=dll` (`compile_dynamic`) | `x64-marksweep-v1`（辅助） | `Unsupported` / `Partial` | `lowerwin` 主路径偏标量级；`compile_dynamic` 仅支持无状态 `int64` 函数导出 |
+
+---
+
+## F. 平台、VM 与 FFI 限制
+
+1. **VM 与 Native 支持集合不等价**：Go 参考 VM（`internal/vm/vm.go`）支持完整 Mochi v16 解释执行，而 Native 后端受各平台 Lowering 覆盖度约束（如 `windows-amd64` 的 `compile_dynamic` 仅限无状态 `int64`）。遇到后端拒绝的语法或库组合时，应视为平台后端限制而非修改编译器绕过。
+2. **六平台 Runtime 并非完全一致**：ARM64 运行带 Remembered Set 与 LOS 的 `generational-v1`，而 x86-64 运行单代空闲链表 `x64-marksweep-v1`。不可把 Darwin ARM64 的 `M19c` 内存预算公式或 LOS 行为直接套用到 `linux-amd64` 或 `windows-amd64`。
+3. **线程与 C ABI (`= c`) 互斥约束**：在 `linux-amd64` 上，`bunko/kiso/aot/lowerlinux/mutators.mio` 通过 `clone` 与 `arch_prctl(ARCH_SET_FS)` 直接接管 `FS:[0]` TLS，因此与系统 libc 线程状态（`= c` 外部 C FFI）存在互斥边界。
+4. **签名与可信执行**：`darwin-arm64` 内置 `kiso/aot/sign/` 生成 ad-hoc 签名，满足本地 `codesign --verify --strict`，但不包含 Apple Developer ID 公证（Notarization）。
+
+**源码引用（`Mio-2.2.0` 提交 `cd18c9594f4e93e6cfa414deaf9f3f75d540133c`）**：`selfhost/pipeline/compiler.mio`、`bunko/kiso/aot/lower/lower.mio`、`bunko/kiso/aot/lowerlinux/lowerlinux.mio`、`bunko/kiso/aot/lowerlinux/mutators.mio`、`bunko/kiso/aot/lowerwin/lowerwin.mio`、`bunko/kiso/aot/elfdyn/`、`bunko/kiso/aot/macho/dylib.mio`、`bunko/kiso/aot/pe/`。

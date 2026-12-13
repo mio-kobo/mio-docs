@@ -1,0 +1,131 @@
+---
+featureBadge: experimental
+title: GC 内部实现与 Runtime 协调
+description: Runtime ABI RA-1 双 Profile 对象布局、精确根追踪、Darwin ARM64 分代回收、x86-64 Mark-Sweep、LOS 与 M19 验收边界。
+---
+
+## Runtime ABI RA-1 双轨制与 M19 状态 <FeatureBadge status="experimental" since="2.2" /> <PlatformSupport showArch={true} systems={{ macos: { arm64: "partial", x86_64: "partial" }, linux: { x86_64: "partial", arm64: "partial" }, windows: { x86_64: "partial", arm64: "partial" } }} />
+
+在 `Mio-2.2.0`（`cd18c957`）中，`bunko/kiso/runtime/abi/abi.mio` 与 `docs/runtime-abi.md` 规定了 **Runtime ABI RA-1**。所有平台均采用**非移动式（Non-moving）精确垃圾回收**，但底层分为两套完全独立的对象布局与回收引擎：
+
+| 维度 | Profile 1：`generational-v1`（ARM64） | Profile 2：`x64-marksweep-v1`（x86-64） |
+| --- | --- | --- |
+| **适用平台** | `darwin-arm64`（主验证）、`linux-arm64`、`windows-arm64` | `linux-amd64`、`darwin-amd64`、`windows-amd64` |
+| **对象头与对齐** | 16 字节头 + 16 字节粒度/对齐（`type_id = 100..107`） | 16 字节头 + 8 字节粒度/对齐 |
+| **根追踪机制** | Shadow Frame 链（专用寄存器 `x24`）+ 全局根 | 内联帧描述符（`jmp over; count; rbp-offsets`）+ 全局根 |
+| **Safepoint 位置** | 托管对象分配点（Allocation Safepoint） | 函数入口与循环回边（Entry & Back-edge） |
+| **回收策略** | 分代非移动（Young/Old，晋升年龄 `2..8`）+ 写屏障 + Remembered Set | 单代非移动 Mark-Sweep + 66 级空闲链表 |
+| **大对象空间（LOS）** | 有（阈值 `131072` B / `128 KiB`，独立映射） | 无独立 LOS（统一由大对象空闲链表管理） |
+
+> **M19 真实门禁状态（`benchmarks/native-gc/m19c-acceptance.json`）**：
+> - **`M19c`**（Darwin ARM64 单线程）：`PASS`（2026-10-26），但同一验收文件中的 **`m19_release_gate` 仍为 `BLOCKED`**。
+> - **`M19b`**：`NOT_ACCEPTED`（`full-race` 测试在 30 分钟超时）。
+> - **`M19e`**：`NOT_ACCEPTED`（并发 Old GC `tests/m19ef` 受 Seed 门控、仅限 Darwin、在 Hosted CI 中为 `NOT_RUN`，**未默认启用**）。
+> - **`M19d` / `M19f`**：`Planned`（接纳控制与 `High / Balanced / Low` 三档调优均未实施）。
+
+---
+
+## 对象布局与精确根追踪
+
+### 1. 对象内存布局对比
+
+```mermaid
+flowchart TB
+    subgraph P1["Profile 1: generational-v1 (ARM64, 16B Header, 16B Align)"]
+        H1["+0x00..+0x0F (16B Header)<br/>type_id (100..107) / age (2..8) / mark / remembered / size"] --> PAY1["+0x10.. Payload<br/>(指向合法 Payload 起点，16B 对齐)"]
+    end
+
+    subgraph P2["Profile 2: x64-marksweep-v1 (x86-64, 16B Header, 8B Align)"]
+        H2_0["+0x00 (8B): kind | (total_bytes &lt;&lt; 8)"] --> H2_1["+0x08 (8B): mark word"] --> PAY2["+0x10.. Payload<br/>(8B 对齐)"]
+    end
+```
+
+由于采用非移动式设计，对象地址一经分配即固定不变；分类器仅对精确已知的合法 Payload 起点读取对象头，不使用保守式栈指针猜测。
+
+### 2. Shadow Frame 与内联帧描述符
+
+```mermaid
+flowchart LR
+    subgraph ARM_ROOT["ARM64: Shadow Frame 链 (x24)"]
+        X24["寄存器 x24 (当前帧指针)"] --> F1["Frame N<br/>prev | slot_count | roots[]"]
+        F1 --> F0["Frame N-1<br/>prev | slot_count | roots[]"]
+        F0 --> NULL["0 (链尾)"]
+    end
+
+    subgraph X64_ROOT["x86-64: 内联帧描述符"]
+        CALL["call target"] --> JMP["jmp over_desc"]
+        JMP --> DESC["count | rbp_offset_0, rbp_offset_1, ..."]
+        DESC --> RET["返回后指令流"]
+    end
+```
+
+- **ARM64（`generational-v1`）**：在进入含引用局部变量的托管函数时，通过寄存器 `x24` 维护链表式 Shadow Frame，GC 沿 `x24` 链与全局根表精确枚举全部活跃引用。
+- **x86-64（`x64-marksweep-v1`）**：在调用点后紧随一条 `jmp` 跳过内联描述符（记录栈帧 `rbp` 偏移数量与列表），GC 栈回溯时按返回地址直接读取描述符。
+
+---
+
+## 分代回收、写屏障与 LOS（`generational-v1`）
+
+### 1. Young / Old 分代收集与晋升
+
+```mermaid
+flowchart TD
+    ALLOC["托管分配请求"] --> CHK{"Young / 预算触发?"}
+    CHK -- "否" --> FAST["Arena 空闲链表 / Bump 分配"]
+    CHK -- "是 (Minor GC)" --> M_ROOT["扫描 Root + Remembered Set"]
+    M_ROOT --> M_MARK["标记存活 Young 对象"]
+    M_MARK --> PROM{"存活年龄 >= 阈值 (2..8)?"}
+    PROM -- "是" --> OLD["晋升至 Old 状态 (原地不移动)"]
+    PROM -- "否" --> STAY["保留为 Young"]
+    OLD --> MAJ{"触发 Major GC?<br/>(含 Old 占比/重试/Stress)"}
+    MAJ -- "是" --> F_MARK["全堆精确 Mark + Sweep (含 Old & LOS)"]
+```
+
+- **Minor GC**：聚焦回收 Young 对象，借助 Remembered Set 避免全量扫描 Old 区域。
+- **Major GC**：在 Old 对象达到触发条件、分配失败重试或 `--gc-stress` 模式下执行全堆标记与清扫。
+- **原地晋升**：所谓“晋升”仅更新对象元数据的代际状态位，不会发生对象内存拷贝或指针重定位。
+
+### 2. Remembered Set 与写屏障
+
+```mermaid
+flowchart LR
+    MUT["Mutator 写入引用<br/>(数组/Map/push/append_all/Cell/Global)"] --> WB{"宿主对象为 Old<br/>且目标为 Young?"}
+    WB -- "是" --> RSET["将 Old 宿主登记至 Remembered Set"]
+    WB -- "否" --> DONE["跳过登记"]
+```
+
+`bunko/kiso/aot/lower/generational.mio` 在数组元素赋值、Map 插入/覆盖、`array.push`/`append_all`、捕获 Cell 赋值以及全局变量赋值点生成写屏障，确保跨代引用在 Minor GC 中不被遗漏。
+
+### 3. Large Object Space（LOS）
+
+- **触发阈值**：对象总跨度（含 16 B 头部及对齐）`>= 131072` B（`128 KiB`，定义于 `bunko/kiso/aot/lower/large_objects.mio`）。
+- **独立映射与有界释放**：LOS 对象拥有独立的 `mmap` 虚拟内存映射（前缀按 Darwin 16 KiB 页对齐），共享分代与 Remembered Set 规则；每次普通 GC 通过 `los_prune` 最多同步执行 **`8` 次 `munmap`** 归还死亡大对象映射，超出部分留待后续周期重试。
+
+---
+
+## 并发 Old GC（`M19ef`）：内部实验协议
+
+`bunko/kiso/aot/lower/old_satb.mio` 与 `old_sweep.mio` 已提交了面向 Darwin ARM64 的并发 Old GC 内部实现，但**目前仅处于 `Experimental / NOT_ACCEPTED` 状态**：
+
+```mermaid
+flowchart LR
+    S0["STW Initial Mark<br/>(捕获全局/帧根)"] --> S1["Concurrent Mark + SATB Write Barrier<br/>[Experimental / NOT_ACCEPTED]"]
+    S1 --> S2["STW Remark<br/>(排空 SATB 缓冲区)"]
+    S2 --> S3["Concurrent Sweep<br/>[Experimental / NOT_ACCEPTED]"]
+```
+
+- **真实启用条件**：受特定开发 Seed 与 `tests/m19ef/` 实验路径门控，Hosted CI 中标记为 `NOT_RUN`。
+- **默认行为**：普通 `mio build` / `mio run` **不会**自动启用并发 Mark 或并发 Sweep。
+
+---
+
+## Safepoint 与多 Mutator 协调（分平台对比）
+
+| 平台 | 线程原语与 TLS | Safepoint 与锁协调 | 内存与回收细节 | 状态 |
+| --- | --- | --- | --- | --- |
+| **`linux-amd64`** | Raw `clone` (`clone_flags = 4001536`) + `arch_prctl(ARCH_SET_FS)` 占据 `FS:[0]` + `futex` 休眠 | 函数入口与循环回边 Safepoint；全局 STW 协调多 Mutator | `1 MiB` 线程栈 + `4 KiB` 保护页，`stack_pool_max = 64`；每线程 `24..56 B` 缓存（`rec_cache`，64 块填充）；与 `= c` FFI 互斥 | `Implemented` |
+| **`darwin-arm64`** | 系统 `pthread` + `worker_roots.mio` | 分配点 Safepoint + `worker_alloc_lock` 全局分配锁协调 | 有界 Epoch 回收保留上限 `retain_limit = 16`；单线程 `M19c` 已 `PASS`，多线程压测 `M19b` 曾超时 | `Partial` |
+| **`darwin-amd64`** | 显式拒绝多线程（`UNSUPPORTED_THREADS_TARGET`） | 单线程执行 | 仅支持单线程 `x64-marksweep-v1` | `Unsupported`（多线程） |
+| **`windows-amd64` / `arm64`** | 尚未完成完整多 Mutator 协调验证 | 随各自主干 Profile | `windows-amd64` 偏标量/无状态 DLL；`windows-arm64` 继承 `lower.mio` | `Partial` |
+
+**源码引用（`Mio-2.2.0` 提交 `cd18c9594f4e93e6cfa414deaf9f3f75d540133c`）**：`bunko/kiso/runtime/abi/abi.mio`、`docs/runtime-abi.md`、`bunko/kiso/aot/lower/generational.mio`、`large_objects.mio`、`old_satb.mio`、`old_sweep.mio`、`worker_roots.mio`、`bunko/kiso/aot/lowerlinux/gc.mio`、`mutators.mio`、`benchmarks/native-gc/m19c-acceptance.json`、`tests/m19ef/README.md`。

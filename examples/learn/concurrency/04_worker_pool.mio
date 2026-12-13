@@ -1,0 +1,96 @@
+yobu "kiso/array";
+yobu "kiso/thread";
+
+kata Task {
+    id: int64;
+    inputs: []int64;
+}
+
+kata TaskOutput {
+    id: int64;
+    result: int64;
+}
+
+waza compute(values: []int64) -> int64 {
+    kaku i = 0;
+    kaku acc = 0;
+    aida (i < len(values)) {
+        acc = acc + values[i] * values[i];
+        i = i + 1;
+    }
+    kaesu acc;
+}
+
+waza make_worker(tasks: thread.Channel<Task>, results: thread.Channel<TaskOutput>) -> () -> int64 {
+    kaesu waza () -> int64 {
+        kaku processed = 0;
+        aida (hai) {
+            kaku got = thread.receive[Task](tasks);
+            moshi (got.closed) { nukeru; }
+            kaku out = TaskOutput { id: got.item.id, result: compute(got.item.inputs) };
+            kaku sent = thread.send[TaskOutput](results, yuzuru out);
+            moshi (!sent.sent) { kaesu -1; }
+            processed = processed + 1;
+        }
+        kaesu processed;
+    };
+}
+
+waza main() -> int64 {
+    kaku task_res = thread.channel_new_checked[Task](8, Task { id: -1, inputs: [] });
+    kaku tasks = task_res.channel;
+    moshi (tasks != mu) {
+        kaku out_res = thread.channel_new_checked[TaskOutput](8, TaskOutput { id: -1, result: 0 });
+        kaku results = out_res.channel;
+        moshi (results != mu) {
+            kaku workers: []int64 = [];
+            kaku w = 0;
+            aida (w < 3) {
+                kaku h = thread.start(make_worker(tasks, results));
+                moshi (h > 0) { array.push(workers, h); }
+                w = w + 1;
+            }
+
+            kaku total_tasks = 6;
+            kaku dispatched = 0;
+            kaku id = 1;
+            aida (id <= total_tasks) {
+                kaku item = Task { id: id, inputs: [id, id + 1, id + 2] };
+                kaku sent = thread.send[Task](tasks, yuzuru item);
+                moshi (sent.sent) { dispatched = dispatched + 1; }
+                id = id + 1;
+            }
+
+            // 优雅关闭第一步：关闭任务通道，Worker 排空剩余任务后自动退出
+            thread.close[Task](tasks);
+
+            // 收集所有已派发任务的结果，避免遗漏
+            kaku total_sum = 0;
+            kaku collected = 0;
+            aida (collected < dispatched) {
+                kaku res = thread.receive[TaskOutput](results);
+                moshi (res.closed) { nukeru; }
+                total_sum = total_sum + res.item.result;
+                collected = collected + 1;
+            }
+
+            // 优雅关闭第二步：等待全部 Worker 退出，再关闭并销毁通道
+            kaku idx = 0;
+            aida (idx < len(workers)) {
+                thread.join_checked(workers[idx]);
+                idx = idx + 1;
+            }
+            thread.close[TaskOutput](results);
+            thread.destroy[Task](tasks);
+            thread.destroy[TaskOutput](results);
+
+            chant(collected);
+            chant(total_sum);
+            kaesu 0;
+        }
+        thread.destroy[Task](tasks);
+    }
+    kaesu 1;
+}
+
+main();

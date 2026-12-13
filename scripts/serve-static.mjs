@@ -4,7 +4,7 @@ import { resolve, sep, extname } from 'node:path';
 
 const args = process.argv.slice(2);
 const option = (name, fallback) => args.includes(name) ? args[args.indexOf(name) + 1] : fallback;
-const root = resolve('out');
+const root = resolve('dist');
 const types = { '.html':'text/html; charset=utf-8', '.js':'text/javascript; charset=utf-8', '.css':'text/css; charset=utf-8', '.json':'application/json; charset=utf-8', '.wasm':'application/wasm', '.xml':'application/xml', '.txt':'text/plain; charset=utf-8', '.svg':'image/svg+xml', '.png':'image/png', '.ico':'image/x-icon', '.woff2':'font/woff2' };
 const server = createServer(async (request, response) => {
   try {
@@ -28,5 +28,5 @@ const server = createServer(async (request, response) => {
   }
 });
 server.listen(Number(option('--port', process.env.PORT ?? '3210')), option('--hostname', '127.0.0.1'), () => {
-  console.log(`Serving out/ at http://${option('--hostname','127.0.0.1')}:${server.address().port}`);
+  console.log(`Serving dist/ at http://${option('--hostname','127.0.0.1')}:${server.address().port}`);
 });

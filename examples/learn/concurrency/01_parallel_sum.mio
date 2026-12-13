@@ -1,0 +1,42 @@
+yobu "kiso/thread";
+
+waza sum_range(start: int64, end_exclusive: int64) -> int64 {
+    kaku i = start;
+    kaku total = 0;
+    aida (i < end_exclusive) {
+        total = total + i;
+        i = i + 1;
+    }
+    kaesu total;
+}
+
+waza first_half() -> int64 {
+    kaesu sum_range(1, 501);
+}
+
+waza second_half() -> int64 {
+    kaesu sum_range(501, 1001);
+}
+
+waza main() -> int64 {
+    kaku h1 = thread.start(first_half);
+    kaku h2 = thread.start(second_half);
+    moshi (h1 <= 0 || h2 <= 0) {
+        moshi (h1 > 0) { thread.join_checked(h1); }
+        moshi (h2 > 0) { thread.join_checked(h2); }
+        chant("failed to start worker threads");
+        kaesu 1;
+    }
+
+    kaku r1 = thread.join_checked(h1);
+    kaku r2 = thread.join_checked(h2);
+    moshi (!r1.ok || !r2.ok) {
+        chant("join failed");
+        kaesu 1;
+    }
+
+    chant(r1.value + r2.value);
+    kaesu 0;
+}
+
+main();

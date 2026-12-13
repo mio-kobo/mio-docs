@@ -1,0 +1,117 @@
+yobu "kiso/array";
+yobu "kiso/net/tcp";
+yobu "kiso/net/tcp_async";
+yobu "kiso/reactor";
+
+kata ConnState {
+    conn: tcp_async.AsyncConnection;
+    op: reactor.Operation;
+    out_buf: []uint8;
+    out_offset: int64;
+    closed: bool;
+}
+
+waza flush_write(r: reactor.Reactor, state: ConnState) -> ConnState {
+    kaku off = state.out_offset;
+    kaku total = len(state.out_buf);
+    aida (off < total) {
+        kaku wr = tcp_async.write(state.conn, state.out_buf, off, total - off);
+        moshi (wr.error != mu) {
+            reactor.cancel(r, state.op, state.conn.handle);
+            tcp_async.close(state.conn);
+            kaesu ConnState { conn: state.conn, op: state.op, out_buf: [], out_offset: 0, closed: hai };
+        }
+        moshi (wr.pending) {
+            reactor.update(r, state.op, state.conn.handle, reactor.readable + reactor.writable);
+            kaesu ConnState { conn: state.conn, op: state.op, out_buf: state.out_buf, out_offset: off, closed: iie };
+        }
+        off = off + wr.count;
+    }
+    reactor.update(r, state.op, state.conn.handle, reactor.readable);
+    kaesu ConnState { conn: state.conn, op: state.op, out_buf: [], out_offset: 0, closed: iie };
+}
+
+waza main() -> int64 {
+    kaku opened = reactor.open();
+    kaku r = opened.reactor;
+    moshi (r != mu) {
+        kaku listened = tcp_async.listen(tcp.ipv4(uint8(127), uint8(0), uint8(0), uint8(1), 18082), 64);
+        kaku listener = listened.listener;
+        moshi (listener != mu) {
+            kaku sub = reactor.submit(r, listener.handle, reactor.readable);
+            kaku listen_op = sub.operation;
+            moshi (listen_op != mu) {
+                kaku conns: []ConnState = [];
+                kaku running = hai;
+                kaku buf = array.make[uint8](1024, uint8(0));
+
+                aida (running) {
+                    kaku pol = reactor.poll(r, 1000, 32);
+                    moshi (pol.error != mu) { nukeru; }
+
+                    kaku i = 0;
+                    aida (i < len(pol.events)) {
+                        kaku ev = pol.events[i];
+                        moshi (ev.operation == listen_op.id) {
+                            aida (hai) {
+                                kaku acc = tcp_async.accept(listener);
+                                kaku conn = acc.connection;
+                                moshi (conn != mu) {
+                                    kaku csub = reactor.submit(r, conn.handle, reactor.readable);
+                                    kaku cop = csub.operation;
+                                    moshi (cop != mu) {
+                                        array.push(conns, ConnState { conn: conn, op: cop, out_buf: [], out_offset: 0, closed: iie });
+                                    } sore {
+                                        tcp_async.close(conn);
+                                    }
+                                } sore {
+                                    nukeru;
+                                }
+                            }
+                        } sore {
+                            kaku j = 0;
+                            aida (j < len(conns)) {
+                                kaku st = conns[j];
+                                moshi (!st.closed && st.op.id == ev.operation) {
+                                    moshi (ev.readable) {
+                                        aida (hai) {
+                                            kaku rd = tcp_async.read(st.conn, buf, 0, len(buf));
+                                            moshi (rd.pending) { nukeru; }
+                                            moshi (rd.error != mu || rd.eof) {
+                                                reactor.cancel(r, st.op, st.conn.handle);
+                                                tcp_async.close(st.conn);
+                                                conns[j] = ConnState { conn: st.conn, op: st.op, out_buf: [], out_offset: 0, closed: hai };
+                                                nukeru;
+                                            }
+                                            kaku k = 0;
+                                            aida (k < rd.count) {
+                                                array.push(st.out_buf, buf[k]);
+                                                k = k + 1;
+                                            }
+                                            st = flush_write(r, st);
+                                            conns[j] = st;
+                                            moshi (st.closed) { nukeru; }
+                                        }
+                                    }
+                                    moshi (!conns[j].closed && ev.writable && conns[j].out_offset < len(conns[j].out_buf)) {
+                                        conns[j] = flush_write(r, conns[j]);
+                                    }
+                                }
+                                j = j + 1;
+                            }
+                        }
+                        i = i + 1;
+                    }
+                }
+
+                reactor.cancel(r, listen_op, listener.handle);
+            }
+            tcp_async.close_listener(listener);
+        }
+        reactor.close(r);
+        kaesu 0;
+    }
+    kaesu 1;
+}
+
+main();

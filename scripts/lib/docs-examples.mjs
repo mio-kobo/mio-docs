@@ -56,7 +56,7 @@ export function collectDocsExamples(root = 'content/docs') {
           if (child.type === 'code' && child.lang?.toLowerCase() === 'mio') {
             const source = child.value;
             const meta = child.meta ?? '';
-            const kind = classifyMioSource(source, meta, version);
+            const kind = version ? classifyMioSource(source, meta, version) : 'unsupported';
             const item = {
               file,
               line: child.position?.start.line ?? 0,

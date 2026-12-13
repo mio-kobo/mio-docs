@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import Link from '@/src/lib/native-link';
 import { ArrowLeft, ArrowRight } from 'lucide-react';
 import { getNextTutorialLesson, getPreviousTutorialLesson } from '@/lib/tutorial-data';
 

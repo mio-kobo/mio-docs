@@ -1,0 +1,59 @@
+yobu "kiso/thread";
+
+kata Job {
+    producer_id: int64;
+    values: []int64;
+}
+
+waza make_producer(id: int64, ch: thread.Channel<Job>) -> () -> int64 {
+    kaesu waza () -> int64 {
+        kaku i = 0;
+        aida (i < 10) {
+            kaku job = Job { producer_id: id, values: [id * 100 + i, 1] };
+            kaku sent = thread.send[Job](ch, yuzuru job);
+            moshi (!sent.sent) { kaesu -1; }
+            i = i + 1;
+        }
+        kaesu 10;
+    };
+}
+
+waza make_consumer(ch: thread.Channel<Job>) -> () -> int64 {
+    kaesu waza () -> int64 {
+        kaku total = 0;
+        aida (hai) {
+            kaku got = thread.receive[Job](ch);
+            moshi (got.closed) { nukeru; }
+            total = total + got.item.values[1];
+        }
+        kaesu total;
+    };
+}
+
+waza main() -> int64 {
+    kaku filler = Job { producer_id: -1, values: [] };
+    kaku created = thread.channel_new_checked[Job](4, filler);
+    kaku ch = created.channel;
+    moshi (ch != mu) {
+        kaku p0 = thread.start(make_producer(0, ch));
+        kaku p1 = thread.start(make_producer(1, ch));
+        kaku c0 = thread.start(make_consumer(ch));
+        kaku c1 = thread.start(make_consumer(ch));
+
+        kaku jp0 = thread.join_checked(p0);
+        kaku jp1 = thread.join_checked(p1);
+        thread.close[Job](ch);
+
+        kaku jc0 = thread.join_checked(c0);
+        kaku jc1 = thread.join_checked(c1);
+        thread.destroy[Job](ch);
+
+        moshi (!jp0.ok || !jp1.ok || !jc0.ok || !jc1.ok) { kaesu 1; }
+        chant(jc0.value + jc1.value);
+        kaesu 0;
+    }
+    chant(created.error);
+    kaesu 1;
+}
+
+main();

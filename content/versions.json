@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "verifiedOn": "2026-11-10",
-  "defaultVersion": "v2.1.2",
+  "verifiedOn": "2026-12-13",
+  "defaultVersion": "v2.1",
   "versions": [
     {
       "id": "v1.0",
@@ -49,25 +49,8 @@
     {
       "id": "v2.1",
       "version": "2.1",
-      "displayLabel": "v2.1.0 正式版文档",
-      "status": "Development",
-      "maintenance": "preview",
-      "locales": [
-        "zh-CN"
-      ],
-      "release": null,
-      "source": {
-        "commit": "59002db2c9dc0c6dd11ff0f4341de42f79677df2",
-        "ref": "Mio-2.1",
-        "cliVersion": "mio v2.0.0-dev (pure Mio Native AOT; GF3 candidate)"
-      },
-      "frozen": false
-    },
-    {
-      "id": "v2.1.2",
-      "version": "2.1.2",
       "status": "Stable",
-      "maintenance": "unspecified",
+      "maintenance": "maintained",
       "locales": [
         "zh-CN"
       ],
@@ -80,9 +63,25 @@
       "source": {
         "commit": "7903f6d18a37b3e4a84fb381f019d1683d3fb81a",
         "ref": "v2.1.2",
-        "cliVersion": "mio v2.1.2 (release; commit 7903f6d18a37b3e4a84fb381f019d1683d3fb81a; pure Mio Native AOT)"
+        "cliVersion": "mio v2.1.2"
       },
       "frozen": true
+    },
+    {
+      "id": "v2.2",
+      "version": "2.2",
+      "status": "Development",
+      "maintenance": "preview",
+      "locales": [
+        "zh-CN"
+      ],
+      "release": null,
+      "source": {
+        "commit": "cd18c9594f4e93e6cfa414deaf9f3f75d540133c",
+        "ref": "Mio-2.2.0",
+        "cliVersion": "mio v2.2.0-dev"
+      },
+      "frozen": false
     }
   ]
 }

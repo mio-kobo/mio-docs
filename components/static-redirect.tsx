@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
-import Link from 'next/link';
+import Link from '@/src/lib/native-link';
 
 /** Static hosts cannot send Next.js redirects. Keep a usable no-JS link too. */
 export function StaticRedirect({ href }: { href: string }) {

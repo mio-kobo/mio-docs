@@ -1,0 +1,82 @@
+---
+title: Internals · V2.2 内部架构总览
+description: Mio V2.2.0 编译器前端、Mochi v16 中间格式、六平台 Native AOT 后端与双 Runtime/GC 体系的技术架构。
+---
+
+## V2.2 内部架构总览 <FeatureBadge status="updated" since="2.2" />
+
+**源码基线**：`mio-kobo/mio` 分支 `Mio-2.2.0`（提交 `cd18c9594f4e93e6cfa414deaf9f3f75d540133c`），主版本号 `VERSION = 2.2.0`。Pure Mio CLI（`selfhost/cli/main.mio`）输出 `mio v2.2.0-dev (pure Mio Native AOT; development candidate)`，Go CLI（`cmd/mio/main.go`）输出 `2.2.0-dev`。
+
+V2.2 将纯 Mio 源码前端、Mochi v16 内存交接与六平台 Native AOT 后端整合为默认原生编译链路；与此同时，Go 工具链仍在仓库中承担参考 VM、差异测试与 WebAssembly Playground 编译目标。
+
+```mermaid
+flowchart TD
+    A["Mio V2.2 Compiler<br/>(selfhost/cli/main.mio)"] --> B["Source Frontend<br/>(selfhost/lexer, parser, resolver)"]
+    B --> C["AST / Semantic Analysis<br/>(typecheck: checker, flow, generic, ownership)"]
+    C --> D["Mochi v16 Intermediate Format<br/>(selfhost/codegen: typed = hai)"]
+    D --> E["Native Lowering<br/>(bunko/kiso/encoding/mochi -> aot/lower*)"]
+    E --> F1["ARM64 Backend<br/>(lower/lower.mio: abi=0/1/2)"]
+    E --> F2["x86-64 Linux/Darwin<br/>(lowerlinux/lowerlinux.mio)"]
+    E --> F3["x86-64 Windows<br/>(lowerwin/lowerwin.mio)"]
+    F1 --> G["Native Executable / Shared Library<br/>(Mach-O, ELF64, PE32+)"]
+    F2 --> G
+    F3 --> G
+    G --> H["Runtime / GC / OS Interfaces<br/>(RA-1: generational-v1 / x64-marksweep-v1)"]
+
+    D -. "Reference Path" .-> I["Go Reference VM & WASM<br/>(cmd/mio, cmd/mio-wasm, internal/vm)"]
+```
+
+---
+
+## 编译器各层职责与实现边界
+
+| 层级 | 源码路径 | 核心职责 | 实现语言 | 状态 |
+| --- | --- | --- | --- | --- |
+| **CLI 入口** | `selfhost/cli/main.mio`, `selfhost/pipeline/compiler.mio` | 参数分发、`build`/`run`/`exec`/`fmt` 与原生管线调度 | Mio | `Implemented` |
+| **词法与语法前端** | `selfhost/frontend/compiler.mio`, `selfhost/lexer/`, `selfhost/parser/`, `selfhost/resolver/` | 包加载（`load_package`）、词法扫描、AST 构建与符号解析 | Mio | `Implemented` |
+| **语义与所有权分析** | `selfhost/typecheck/checker.mio`, `flow.mio`, `generic.mio`, `ownership.mio` | 类型推导、控制流与可空性分析、泛型单态化、`yuzuru` 所有权检查（`E0702`） | Mio | `Implemented` |
+| **Mochi 生成与编解码** | `selfhost/codegen/compiler.mio`, `encoder.mio`, `bunko/kiso/encoding/mochi/` | 生成内存 Mochi v16 布局（`typed = hai`），并供 Native Lowering 解码 | Mio | `Implemented` |
+| **Native Lowering 与后端** | `bunko/kiso/aot/lower/`, `lowerlinux/`, `lowerwin/`, `macho/`, `elf/`, `pe/` | 寄存器分配、IR Lowering、Runtime 代码生成与目标格式打包 | Mio | `Partial`（六平台能力不对称） |
+| **参考 VM 与 Playground** | `cmd/mio/main.go`, `cmd/mio-wasm/main.go`, `internal/vm/`, `internal/mochi/` | 参考字节码解释执行、差异回归与浏览器 WASM 运行环境 | Go | `Implemented` |
+
+---
+
+## 核心组件定位
+
+### 1. Mochi 的定位
+在 V2.2 中，Mochi 已升级至 **v16**（`internal/mochi/mochi.go` 与 `bunko/kiso/encoding/mochi/decode.mio` 均设 `VERSION = 16`）。在默认 Native 构建路径中，`selfhost/pipeline/compiler.mio` 直接在内存中将 `compile_native_modules` 生成的 Mochi v16 布局交给 `bunko/kiso/encoding/mochi/decode.mio` 与 Native Lowering，无需强制落盘 `.mochi` 文件；仅在显式指定 `--emit=mochi`、使用 Go VM 或反汇编时才输出独立容器文件。详见 [Mochi 格式与兼容性](/docs/v2.2/internals/mochi)。
+
+### 2. Native AOT 的定位
+Native AOT 不再是单一的 `darwin-arm64` 后端，而是分为三条代码生成主干：
+- **ARM64 共享主干**（`bunko/kiso/aot/lower/lower.mio`）：通过 `abi` 参数同时支撑 `darwin-arm64`（Mach-O + `codesign`）、`linux-arm64`（ELF64）与 `windows-arm64`（PE32+）。
+- **x86-64 Linux/Darwin 主干**（`bunko/kiso/aot/lowerlinux/lowerlinux.mio`）：支撑 `linux-amd64`（含纯 Mio `ET_DYN` 共享库与 `clone` 多线程）及 `darwin-amd64`（单线程，显式拒绝多线程）。
+- **x86-64 Windows 主干**（`bunko/kiso/aot/lowerwin/lowerwin.mio`）：提供标量级可执行文件与无状态 `int64` DLL 输出。
+
+详见 [Native AOT 架构](/docs/v2.2/internals/native-aot)。
+
+### 3. Kiso 与 Runtime 的边界
+- **规范与布局层**（`bunko/kiso/runtime/abi/abi.mio`, `target/target.mio`, `gc/layout.mio`, `docs/runtime-abi.md`）：定义 Runtime ABI RA-1 契约、目标三元组常量与对象头/类型描述符布局。
+- **机器码生成层**（`bunko/kiso/aot/lower/generational.mio`, `lowerlinux/gc.mio`, `lowerlinux/mutators.mio`, `lowerwinrt/gc.mio`）：由后端在编译期直接向目标二进制写入分配器、Safepoint、Root 扫描与回收器机器指令，而非链接外部 C 语言静态运行时库。
+
+### 4. GC 与内存预算的定位
+Runtime ABI RA-1 按架构划分为两套差异显著的实现：
+- **ARM64 (`generational-v1`)**：非移动式精确分代 GC（Young/Old、Remembered Set 写屏障、128 KiB LOS、16 KiB 页对齐与四级内存压力状态机）。目前仅 **Darwin ARM64 单线程**完成 `M19c` 功能验收（`PASS`，2026-10-26），总门禁 `m19_release_gate` 仍为 `BLOCKED`；并发 Old GC（`M19ef`）处于 `Experimental / NOT_ACCEPTED` 状态，未默认开启。
+- **x86-64 (`x64-marksweep-v1`)**：单代非移动式精确 Mark-Sweep，采用 66 级空闲链表与内联帧描述符，无独立 LOS。
+
+详见 [GC 内部实现](/docs/v2.2/internals/gc) 与 [内存预算与压力观测](/docs/v2.2/internals/memory-policy)。
+
+### 5. Go Reference 与纯 Mio 实现的边界
+- **完全由 Mio 实现**：日常 `mio build` / `run` / `exec` / `fmt`、LSP（`selfhost/lsp/`）、测试运行器（`selfhost/testrunner/`）、Mochi v16 编码/解码与六平台 Native Lowering。
+- **仍依赖 Go / 既有 Seed**：参考 VM（`internal/vm/vm.go`）、WebAssembly Playground（`cmd/mio-wasm/main.go`）、部分差异测试套件，以及冷启动自举所需的历史可信种子 `bootstrap-v2.1.0-seed.1`（`mio-v2.1.0-darwin-arm64`）。不能将 V2.2 描述为“整个工程仓库已完全移除 Go 代码”。
+
+---
+
+## V2.2 内部模块导航
+
+| 模块主题 | 核心内容 | 状态 | 文档入口 |
+| --- | --- | --- | --- |
+| **Mochi 格式与指令集** | 容器二进制结构、Opcode 1–67 全表、v1–v16 兼容性与 WASM 边界 | `Verified` | [Mochi 格式与指令集](/docs/v2.2/internals/mochi) |
+| **Native AOT 编译管线** | V2.0–V2.2 演进、六平台后端差异、Mach-O/ELF/PE32+ 与共享库链接 | `Partial` | [Native AOT 编译管线](/docs/v2.2/internals/native-aot) |
+| **GC 内部实现** | 双 Profile 对比、对象布局、Shadow Frame、分代/Mark-Sweep 与 M19 状态 | `Experimental` / `Partial` | [GC 内部实现](/docs/v2.2/internals/gc) |
+| **内存预算与压力观测** | Arena 生命周期、`autocap`/`HardCap`/`Goal` 公式、LOS 与四级压力 | `Verified`（Darwin ARM64） | [内存预算与压力观测](/docs/v2.2/internals/memory-policy) |
+| **自托管工具链组件** | Pure Mio CLI、GF1/GF2 开发驱动协议、LSP 与测试运行器 | `Implemented` | [自托管工具组件](/docs/v2.2/tooling/selfhost) |

@@ -1,0 +1,28 @@
+---
+import Document from '../layouts/Document.astro';
+import { patchReleaseMetadata } from '../components/release-2.1.2';
+import { Standalone } from '../components/standalone';
+import { metadata as home } from '@/app/page';
+import { metadata as download } from '@/app/download/page';
+import { metadata as releaseDownload } from '@/app/download/2.0.0/page';
+import { metadata as releaseNotes } from '@/app/releases/2.0.0/page';
+import { metadata as migration } from '@/app/releases/2.0.0/migration/page';
+
+export function getStaticPaths() {
+  return [
+    { params: { page: undefined }, props: { page: 'home' as const, metadata: home } },
+    { params: { page: 'download' }, props: { page: 'download' as const, metadata: download } },
+    { params: { page: 'download/2.0.0' }, props: { page: 'releaseDownload' as const, metadata: releaseDownload } },
+    { params: { page: 'releases/2.0.0' }, props: { page: 'releaseNotes' as const, metadata: releaseNotes } },
+    { params: { page: 'releases/2.0.0/migration' }, props: { page: 'migration' as const, metadata: migration } },
+    ...Object.entries(patchReleaseMetadata).map(([key, metadata]) => ({
+      params: { page: String(metadata.alternates?.canonical).replace(/^\/|\/$/gu, '') },
+      props: { page: key as keyof typeof patchReleaseMetadata, metadata },
+    })),
+  ];
+}
+const { page, metadata } = Astro.props;
+---
+<Document metadata={metadata} home={page === 'home'}>
+  <Standalone client:load page={page} pathname={Astro.url.pathname} />
+</Document>

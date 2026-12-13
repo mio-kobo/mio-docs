@@ -1,0 +1,16 @@
+---
+import Document from '../../layouts/Document.astro';
+import { DocIsland } from '../../components/doc-island';
+import { docMetadata } from '../../lib/render-doc';
+import { chineseDocSlugs } from '../../lib/routes';
+
+export function getStaticPaths() {
+  return chineseDocSlugs().map(slugs => ({
+    params: { slug: slugs.join('/') || undefined }, props: { slugs },
+  }));
+}
+const { slugs } = Astro.props;
+---
+<Document metadata={docMetadata(slugs)}>
+  <DocIsland client:load pathname={Astro.url.pathname} slugs={slugs} locale="zh-CN" />
+</Document>

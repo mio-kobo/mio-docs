@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import Link from '@/src/lib/native-link';
 import { ReleaseShell } from '@/components/release-shell';
 import { pageMetadata } from '@/lib/seo';
 export const metadata = pageMetadata('迁移到 Mio v2.0.0', '从 V1.0 迁移到 v2.0.0：安装、VM 验证、Native AOT 与兼容边界。', '/releases/2.0.0/migration');
