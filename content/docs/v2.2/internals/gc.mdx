@@ -6,7 +6,7 @@ description: Runtime ABI RA-1 双 Profile 对象布局、精确根追踪、Darwi
 
 ## Runtime ABI RA-1 双轨制与 M19 状态 <FeatureBadge status="experimental" since="2.2" /> <PlatformSupport showArch={true} systems={{ macos: { arm64: "partial", x86_64: "partial" }, linux: { x86_64: "partial", arm64: "partial" }, windows: { x86_64: "partial", arm64: "partial" } }} />
 
-在 `Mio-2.2.0`（`86d3e4a7`）中，`bunko/kiso/runtime/abi/abi.mio` 与 `docs/runtime-abi.md` 规定了 **Runtime ABI RA-1**。所有平台均采用**非移动式（Non-moving）精确垃圾回收**，但底层分为两套完全独立的对象布局与回收引擎：
+在 `Mio-2.2.0`（`cd18c957`）中，`bunko/kiso/runtime/abi/abi.mio` 与 `docs/runtime-abi.md` 规定了 **Runtime ABI RA-1**。所有平台均采用**非移动式（Non-moving）精确垃圾回收**，但底层分为两套完全独立的对象布局与回收引擎：
 
 | 维度 | Profile 1：`generational-v1`（ARM64） | Profile 2：`x64-marksweep-v1`（x86-64） |
 | --- | --- | --- |
@@ -128,4 +128,4 @@ flowchart LR
 | **`darwin-amd64`** | 显式拒绝多线程（`UNSUPPORTED_THREADS_TARGET`） | 单线程执行 | 仅支持单线程 `x64-marksweep-v1` | `Unsupported`（多线程） |
 | **`windows-amd64` / `arm64`** | 尚未完成完整多 Mutator 协调验证 | 随各自主干 Profile | `windows-amd64` 偏标量/无状态 DLL；`windows-arm64` 继承 `lower.mio` | `Partial` |
 
-**源码引用（`Mio-2.2.0` 提交 `86d3e4a759b8190a0584c420d26557b45acb395f`）**：`bunko/kiso/runtime/abi/abi.mio`、`docs/runtime-abi.md`、`bunko/kiso/aot/lower/generational.mio`、`large_objects.mio`、`old_satb.mio`、`old_sweep.mio`、`worker_roots.mio`、`bunko/kiso/aot/lowerlinux/gc.mio`、`mutators.mio`、`benchmarks/native-gc/m19c-acceptance.json`、`tests/m19ef/README.md`。
+**源码引用（`Mio-2.2.0` 提交 `cd18c9594f4e93e6cfa414deaf9f3f75d540133c`）**：`bunko/kiso/runtime/abi/abi.mio`、`docs/runtime-abi.md`、`bunko/kiso/aot/lower/generational.mio`、`large_objects.mio`、`old_satb.mio`、`old_sweep.mio`、`worker_roots.mio`、`bunko/kiso/aot/lowerlinux/gc.mio`、`mutators.mio`、`benchmarks/native-gc/m19c-acceptance.json`、`tests/m19ef/README.md`。

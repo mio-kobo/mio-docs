@@ -89,4 +89,4 @@ moshi (doc.error == "") {
 
 源码在解析前验证 UTF-8，拒绝大于 `67,108,864` 字节的输入；解析结构层数超过 `256` 或节点过多也会失败。JSON 数字原样保存以保持表示精度；`render` 面向有效的解析结果，**不会保证手工伪造的节点图都安全**。本包没有公开直接把任意 Mio `Map` 自动序列化的接口。
 
-源码：[`bunko/kiso/encoding/json/json.mio`](https://github.com/mio-kobo/mio/blob/86d3e4a759b8190a0584c420d26557b45acb395f/bunko/kiso/encoding/json/json.mio)，测试：[`json_test.mio`](https://github.com/mio-kobo/mio/blob/86d3e4a759b8190a0584c420d26557b45acb395f/bunko/kiso/encoding/json/json_test.mio)。
+源码：[`bunko/kiso/encoding/json/json.mio`](https://github.com/mio-kobo/mio/blob/cd18c9594f4e93e6cfa414deaf9f3f75d540133c/bunko/kiso/encoding/json/json.mio)，测试：[`json_test.mio`](https://github.com/mio-kobo/mio/blob/cd18c9594f4e93e6cfa414deaf9f3f75d540133c/bunko/kiso/encoding/json/json_test.mio)。

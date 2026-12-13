@@ -3,7 +3,7 @@ title: 实战：使用 Mio 编写异步 TCP Echo Server
 description: 使用 kiso/reactor 与 kiso/net/tcp_async 构建多连接异步 Echo Server，正确处理部分读写、背压与连接清理。
 ---
 
-> **版本说明：** 本实战教程基于 Mio V2.2（`Mio-2.2.0`，`86d3e4a`），适用于 Linux（`epoll`）与 macOS（`kqueue`）。
+> **版本说明：** 本实战教程基于 Mio V2.2（`Mio-2.2.0`，`cd18c95`），适用于 Linux（`epoll`）与 macOS（`kqueue`）。
 
 ## 1. 学习目标
 
@@ -13,7 +13,7 @@ description: 使用 kiso/reactor 与 kiso/net/tcp_async 构建多连接异步 Ec
 
 ## 2. 前置知识
 
-- [Mio 异步 TCP 与 Reactor 入门](/docs/v2.2/learn/async-tcp-basics)
+- [Mio 异步 TCP 与 Reactor 入门](/docs/v2.2/concurrency/async-tcp-basics)
 - [结构体](/docs/v2.2/learn/structs)与[数组](/docs/v2.2/learn/arrays)
 
 ## 3. 原理介绍
@@ -219,7 +219,7 @@ nc 127.0.0.1 18082
 
 ## 9. 预期输出
 
-- **静态检查**：`06_echo_server.mio` 已在 `Mio 2.2.0-dev`（`86d3e4a`）通过 `mio check`。
+- **静态检查**：`06_echo_server.mio` 已在 `Mio 2.2.0-dev`（`cd18c95`）通过 `mio check`。
 - **原生运行**：`NOT_RUN`（需原生 CLI 在 Linux/macOS 运行）。在 `nc 127.0.0.1 18082` 中输入任意文本并回车，服务端将原样回显相同字节。
 
 ## 10. 错误处理
@@ -243,4 +243,4 @@ nc 127.0.0.1 18082
 
 ## 14. 下一篇教程
 
-- [实战：使用 Mio 编写异步 TCP Client](/docs/v2.2/learn/async-tcp-client)
+- [实战：使用 Mio 编写异步 TCP Client](/docs/v2.2/concurrency/async-tcp-client)

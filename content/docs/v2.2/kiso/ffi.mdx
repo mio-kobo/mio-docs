@@ -40,6 +40,7 @@ moshi (!linux.failed(lib)) {
 ### Darwin ARM64（`kiso/ffi/darwin`）
 
 - **库与原型绑定**：`open(path)`、`close(lib)`、`symbol(lib, name, Prototype)`（带 Producer `mio_ffi_v1_` 签名别名校验）、`bind_c(lib, name, CPrototype)`、`bind_mio`、`invoke(fn, []Value)`、`invoke_int64*`/`invoke_float64*`/`invoke_bool`、`release(fn)`。
+- **Worker 路径与限制**：所有权检查器识别经由 `open`、`close`、`symbol`、`bind_c`、`release`、`invoke`、`invoke_int64*` 以及 `alloc`、`read`、`write`、`free` 的同步 Worker 路径；从 Worker 直接调用自定义固定 `= c` 声明会在启动点被拒绝，应在启动 Worker 前完成函数绑定。
 - **变参与聚合布局**：`bind_variadic_c` / `invoke_variadic` / `release_variadic`（`variadic.mio`）；`scalar_layout`、`array_layout`、`struct_layout`、`union_layout`、`field_offset`、`alloc_aggregate`（`aggregate.mio`，遵循 Apple LP64 对齐）。
 - **原生内存**：`alloc`、`alloc_zeroed`、`alloc_aligned`、`resize`、`free`、`slice`、`read_only`、`unsafe_borrow`、`release_buffer`、`read`/`write`/`fill`/`copy`、`read_scalar`/`write_scalar`、`unsafe_read_pointer`、`c_string_buffer`、`read_utf8`、`read_c_string`。
 

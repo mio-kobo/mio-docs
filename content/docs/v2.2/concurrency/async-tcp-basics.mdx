@@ -3,7 +3,7 @@ title: Mio 异步 TCP 与 Reactor 入门
 description: 理解阻塞与非阻塞 TCP 的区别、epoll/kqueue 就绪通知模型，以及 kiso/reactor 与 kiso/net/tcp_async 的基本用法。
 ---
 
-> **版本说明：** 本教程基于 Mio V2.2（`Mio-2.2.0`，`86d3e4a`）的 `kiso/reactor` 与 `kiso/net/tcp_async`。`kiso/net/tcp_async` 覆盖全六平台；`kiso/reactor` 覆盖 Linux（`epoll`）与 macOS（`kqueue`），Windows 当前不支持。
+> **版本说明：** 本教程基于 Mio V2.2（`Mio-2.2.0`，`cd18c95`）的 `kiso/reactor` 与 `kiso/net/tcp_async`。`kiso/net/tcp_async` 覆盖全六平台；`kiso/reactor` 覆盖 Linux（`epoll`）与 macOS（`kqueue`），Windows 当前不支持。
 
 ## 1. 学习目标
 
@@ -129,7 +129,7 @@ mio run examples/learn/async-tcp/05_reactor_basics.mio
 
 ## 9. 预期输出
 
-- **静态检查**：`05_reactor_basics.mio` 已在 `Mio 2.2.0-dev`（`86d3e4a`）通过 `mio check`。
+- **静态检查**：`05_reactor_basics.mio` 已在 `Mio 2.2.0-dev`（`cd18c95`）通过 `mio check`。
 - **原生运行**：`NOT_RUN`（需原生 CLI 在 Linux/macOS 运行，50ms 内无连接时预期输出 `0`、`0`、`0`）。
 
 ## 10. 错误处理
@@ -153,4 +153,4 @@ mio run examples/learn/async-tcp/05_reactor_basics.mio
 
 ## 14. 下一篇教程
 
-- [实战：使用 Mio 编写异步 TCP Echo Server](/docs/v2.2/learn/async-tcp-server)
+- [实战：使用 Mio 编写异步 TCP Echo Server](/docs/v2.2/concurrency/async-tcp-server)

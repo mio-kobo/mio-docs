@@ -14,9 +14,9 @@ Mio Native AOT 的能力边界跨越了三个主要版本阶段，切勿将 V2.0
 
 ### B. V2.1 工具链演进（`bootstrap-v2.1.0-seed.1`）
 - **纯 Mio Native CLI**：`selfhost/frontend/` 与 `selfhost/pipeline/` 将词法、语法、类型/所有权分析、Mochi 生成与 Native Lowering 串联，使 `mio build` / `run` / `exec` 默认走原生编译链。
-- **自举链**：在 `Mio-2.2.0`（`86d3e4a7`）仓库的 CI 与构建配置中，冷启动仍依赖可信二进制种子 **`bootstrap-v2.1.0-seed.1`**（`mio-v2.1.0-darwin-arm64`）；V2.2 尚未生成独立的 2.2.0 发布级固定点归档。
+- **自举链**：在 `Mio-2.2.0`（`cd18c957`）仓库的 CI 与构建配置中，冷启动仍依赖可信二进制种子 **`bootstrap-v2.1.0-seed.1`**（`mio-v2.1.0-darwin-arm64`）；V2.2 尚未生成独立的 2.2.0 发布级固定点归档。
 
-### C. V2.2 当前实现（`Mio-2.2.0` 提交 `86d3e4a7`）
+### C. V2.2 当前实现（`Mio-2.2.0` 提交 `cd18c957`）
 V2.2 将 Native Lowering 与容器打包扩展至**六个目标平台**，并在核心后端引入原生共享库链接与两套隔离的 Runtime ABI（`RA-1`）：
 
 | 能力维度 | V2.2 真实实现 |
@@ -92,4 +92,4 @@ flowchart LR
 3. **线程与 C ABI (`= c`) 互斥约束**：在 `linux-amd64` 上，`bunko/kiso/aot/lowerlinux/mutators.mio` 通过 `clone` 与 `arch_prctl(ARCH_SET_FS)` 直接接管 `FS:[0]` TLS，因此与系统 libc 线程状态（`= c` 外部 C FFI）存在互斥边界。
 4. **签名与可信执行**：`darwin-arm64` 内置 `kiso/aot/sign/` 生成 ad-hoc 签名，满足本地 `codesign --verify --strict`，但不包含 Apple Developer ID 公证（Notarization）。
 
-**源码引用（`Mio-2.2.0` 提交 `86d3e4a759b8190a0584c420d26557b45acb395f`）**：`selfhost/pipeline/compiler.mio`、`bunko/kiso/aot/lower/lower.mio`、`bunko/kiso/aot/lowerlinux/lowerlinux.mio`、`bunko/kiso/aot/lowerlinux/mutators.mio`、`bunko/kiso/aot/lowerwin/lowerwin.mio`、`bunko/kiso/aot/elfdyn/`、`bunko/kiso/aot/macho/dylib.mio`、`bunko/kiso/aot/pe/`。
+**源码引用（`Mio-2.2.0` 提交 `cd18c9594f4e93e6cfa414deaf9f3f75d540133c`）**：`selfhost/pipeline/compiler.mio`、`bunko/kiso/aot/lower/lower.mio`、`bunko/kiso/aot/lowerlinux/lowerlinux.mio`、`bunko/kiso/aot/lowerlinux/mutators.mio`、`bunko/kiso/aot/lowerwin/lowerwin.mio`、`bunko/kiso/aot/elfdyn/`、`bunko/kiso/aot/macho/dylib.mio`、`bunko/kiso/aot/pe/`。

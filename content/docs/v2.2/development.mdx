@@ -5,7 +5,7 @@ description: Mio-2.2.0 开发分支的源码基线、状态规范、六平台统
 
 ## 开发预览基线
 
-本目录对应 `mio-kobo/mio` 仓库的 `Mio-2.2.0` 分支开发预览（审计基线提交 `86d3e4a759b8190a0584c420d26557b45acb395f`），**尚未正式发布**，不得视为稳定发行版。站点默认稳定版本仍为 [V2.1（v2.1.2）](/docs/v2.1)。
+本目录对应 `mio-kobo/mio` 仓库的 `Mio-2.2.0` 分支开发预览（审计基线提交 `cd18c9594f4e93e6cfa414deaf9f3f75d540133c`），**尚未正式发布**，不得视为稳定发行版。站点默认稳定版本仍为 [V2.1（v2.1.2）](/docs/v2.1)。
 
 | 方向 | Mio-2.2.0 开发范围 | 源码与设计依据 |
 | --- | --- | --- |
@@ -34,7 +34,7 @@ V2.2 文档对所有新增特性采用统一状态分级，不将“源码存在
 
 ## 六平台统一能力矩阵
 
-下表依据 `Mio-2.2.0`（`86d3e4a`）源码与 `docs/parity/README.md`、`docs/async-networking.md`、`docs/runtime-abi.md`、`docs/ffi-abi.md`、`docs/darwin-ffi-abi.md`、`docs/linux-dynamic-libraries.md`、`docs/windows-dll.md` 统一整理，其余文档均以本矩阵为准：
+下表依据 `Mio-2.2.0`（`cd18c95`）源码与 `docs/parity/README.md`、`docs/async-networking.md`、`docs/runtime-abi.md`、`docs/ffi-abi.md`、`docs/darwin-ffi-abi.md`、`docs/linux-dynamic-libraries.md`、`docs/windows-dll.md` 统一整理，其余文档均以本矩阵为准：
 
 | 能力域 | `darwin-arm64`（主） | `linux-amd64`（主） | `linux-arm64`（次） | `darwin-amd64`（次） | `windows-amd64`（次） | `windows-arm64`（次） |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -63,8 +63,9 @@ V2.2 文档对所有新增特性采用统一状态分级，不将“源码存在
 
 本地原生 CLI（`mio`）默认走原生编译与进程启动流程；网页 Playground 使用基于 `v2.1.0` 构建的 Go Web 参考 VM，不包含 V2.2 新增的 `yuzuru`（V06）、`kiso/thread`、`kiso/reactor`、`kiso/net/tcp_async`、`kiso/ffi` 等能力，也不支持文件、进程或套接字操作。涉及 V2.2 新特性的示例均标注 `no-run`，需在本机使用 `Mio-2.2.0` 编译的 CLI 运行。
 
-### 版本依据（`Mio-2.2.0` 提交 `86d3e4a759b8190a0584c420d26557b45acb395f`）
+### 版本依据（`Mio-2.2.0` 提交 `cd18c9594f4e93e6cfa414deaf9f3f75d540133c`）
 
 - `CHANGELOG.md`、`VERSION`（`2.2.0`）
 - `docs/parity/README.md`、`docs/concurrency.md`、`docs/async-networking.md`、`docs/runtime-abi.md`
 - `benchmarks/native-gc/m19c-acceptance.json`、`benchmarks/native-gc/M19c.md`
+- `examples/telemetry/README.md`（有界 UTF-8 TCP 遥测接收器示例）

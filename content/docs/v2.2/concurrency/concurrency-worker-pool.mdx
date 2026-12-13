@@ -3,7 +3,7 @@ title: 使用 Mio 实现 Worker Pool
 description: 结合原生线程、双 Channel 与 yuzuru 所有权转移，构建支持优雅关闭与无任务丢失的 Worker Pool。
 ---
 
-> **版本说明：** 本实战教程基于 Mio V2.2（`Mio-2.2.0`，`86d3e4a`）的 `kiso/thread` 与 `kiso/array`，需在 `linux-amd64` 或 `darwin-arm64` 上使用原生 CLI 运行。
+> **版本说明：** 本实战教程基于 Mio V2.2（`Mio-2.2.0`，`cd18c95`）的 `kiso/thread` 与 `kiso/array`，需在 `linux-amd64` 或 `darwin-arm64` 上使用原生 CLI 运行。
 
 ## 1. 学习目标
 
@@ -13,9 +13,9 @@ description: 结合原生线程、双 Channel 与 yuzuru 所有权转移，构�
 
 ## 2. 前置知识
 
-- [Mio 多线程编程入门](/docs/v2.2/learn/concurrency-basics)
-- [使用 Channel 实现线程间通信](/docs/v2.2/learn/concurrency-channel)
-- [使用 yuzuru 实现安全的所有权转移](/docs/v2.2/learn/concurrency-ownership)
+- [Mio 多线程编程入门](/docs/v2.2/concurrency/concurrency-basics)
+- [使用 Channel 实现线程间通信](/docs/v2.2/concurrency/concurrency-channel)
+- [使用 yuzuru 实现安全的所有权转移](/docs/v2.2/concurrency/concurrency-ownership)
 
 ## 3. 原理介绍
 
@@ -212,4 +212,4 @@ mio run examples/learn/concurrency/04_worker_pool.mio
 
 ## 14. 下一篇教程
 
-- [Mio 异步 TCP 与 Reactor 入门](/docs/v2.2/learn/async-tcp-basics)
+- [Mio 异步 TCP 与 Reactor 入门](/docs/v2.2/concurrency/async-tcp-basics)

@@ -166,7 +166,7 @@ Opcode 编码为 `1` 字节（定义于 `internal/code/code.go` 与 `selfhost/co
 
 ### 2. 各端解码器支持矩阵
 
-> **重要纠偏**：旧版文档曾笼统称“Go 解码器最高仅支持 v14”。该限制仅存在于 **V2.0.0 历史发行二进制**；在 `Mio-2.2.0`（`86d3e4a7`）源码中，Go 与 Pure Mio 双端均已支持至 **v16**。
+> **重要纠偏**：旧版文档曾笼统称“Go 解码器最高仅支持 v14”。该限制仅存在于 **V2.0.0 历史发行二进制**；在 `Mio-2.2.0`（`cd18c957`）源码中，Go 与 Pure Mio 双端均已支持至 **v16**。
 
 | 实现组件 | 源码位置 | 最高支持版本 | 兼容性与限制说明 |
 | --- | --- | :---: | --- |
@@ -190,4 +190,4 @@ Opcode 编码为 `1` 字节（定义于 `internal/code/code.go` 与 `selfhost/co
 | 函数名称长度 | `65,535` 字节 | 必须为非空合法 UTF-8 |
 | 跳转偏移与操作数 | 指令流边界内 | 禁止跳入操作数字节或越界；文件末尾禁止存在未解析字节 |
 
-**源码引用（`Mio-2.2.0` 提交 `86d3e4a759b8190a0584c420d26557b45acb395f`）**：`internal/code/code.go`、`internal/mochi/mochi.go`、`internal/mochi/validate.go`、`bunko/kiso/encoding/mochi/decode.mio`、`selfhost/codegen/opcode.mio`、`selfhost/codegen/encoder.mio`、`cmd/mio-wasm/main.go`。
+**源码引用（`Mio-2.2.0` 提交 `cd18c9594f4e93e6cfa414deaf9f3f75d540133c`）**：`internal/code/code.go`、`internal/mochi/mochi.go`、`internal/mochi/validate.go`、`bunko/kiso/encoding/mochi/decode.mio`、`selfhost/codegen/opcode.mio`、`selfhost/codegen/encoder.mio`、`cmd/mio-wasm/main.go`。

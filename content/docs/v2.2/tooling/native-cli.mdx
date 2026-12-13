@@ -5,7 +5,7 @@ description: Mio V2.2.0-dev 原生 CLI 的命令、六平台目标、共享库�
 
 ## 原生 CLI <PlatformSupport showArch={true} systems={{ macos: { arm64: "full", x86_64: "full" }, linux: { x86_64: "full", arm64: "full" }, windows: { x86_64: "full", arm64: "full" } }} />
 
-本页依据 `Mio-2.2.0` 开发分支（基线提交 `86d3e4a759b8190a0584c420d26557b45acb395f`，`selfhost/cli/main.mio`）整理。V2.2 尚未正式发布；如需核对已正式发行的三平台包，请参阅 [V2.1 Native CLI](/docs/v2.1/tooling/native-cli) 与 [验证与来源](/docs/v2.2/tooling/verification)。
+本页依据 `Mio-2.2.0` 开发分支（基线提交 `cd18c9594f4e93e6cfa414deaf9f3f75d540133c`，`selfhost/cli/main.mio`）整理。V2.2 尚未正式发布；如需核对已正式发行的三平台包，请参阅 [V2.1 Native CLI](/docs/v2.1/tooling/native-cli) 与 [验证与来源](/docs/v2.2/tooling/verification)。
 
 ### 命令及用途
 
@@ -94,4 +94,4 @@ mio build Hello.mio --target=windows-arm64 -o hello-windows-arm64.exe
 
 CLI 由编译前端、原生构建流程、字节码工具、测试运行器和语言服务器等组件组成。有关实现结构、完整自举与版本验证的技术细节，请阅读 [自托管工具链](/docs/v2.2/tooling/selfhost) 和 [验证与来源](/docs/v2.2/tooling/verification)。
 
-来源：`selfhost/cli/main.mio`、`selfhost/usage/usage.mio`（`86d3e4a759b8190a0584c420d26557b45acb395f`）。
+来源：`selfhost/cli/main.mio`、`selfhost/usage/usage.mio`（`cd18c9594f4e93e6cfa414deaf9f3f75d540133c`）。

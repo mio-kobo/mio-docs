@@ -3,7 +3,7 @@ title: 使用 Channel 实现线程间通信
 description: 掌握 Mio V2.2 有界多生产者多消费者通道 Channel<T> 的创建、阻塞收发、关闭排空与资源销毁。
 ---
 
-> **版本说明：** 本教程对应 Mio V2.2（`Mio-2.2.0`，`86d3e4a`）的 `kiso/thread` 模块。示例需在 `linux-amd64` 或 `darwin-arm64` 上使用原生 CLI 运行。
+> **版本说明：** 本教程对应 Mio V2.2（`Mio-2.2.0`，`cd18c95`）的 `kiso/thread` 模块。示例需在 `linux-amd64` 或 `darwin-arm64` 上使用原生 CLI 运行。
 
 ## 1. 学习目标
 
@@ -13,7 +13,7 @@ description: 掌握 Mio V2.2 有界多生产者多消费者通道 Channel<T> 的
 
 ## 2. 前置知识
 
-- [Mio 多线程编程入门](/docs/v2.2/learn/concurrency-basics)
+- [Mio 多线程编程入门](/docs/v2.2/concurrency/concurrency-basics)
 - [泛型](/docs/v2.2/learn/generics)与[可空类型](/docs/v2.2/learn/nullable-types)
 
 ## 3. 原理介绍
@@ -204,4 +204,4 @@ mio run examples/learn/concurrency/02_channel_mpmc.mio
 
 ## 14. 下一篇教程
 
-- [使用 yuzuru 实现安全的所有权转移](/docs/v2.2/learn/concurrency-ownership)
+- [使用 yuzuru 实现安全的所有权转移](/docs/v2.2/concurrency/concurrency-ownership)

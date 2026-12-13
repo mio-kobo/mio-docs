@@ -5,7 +5,7 @@ description: Mio V2.2 的原生线程启动、汇合与 MPMC 零拷贝通道（�
 
 ## 概览 <FeatureBadge status="new" since="2.2" /> <PlatformSupport showArch={true} systems={{ linux: { x86_64: "full", arm64: "unsupported" }, macos: { arm64: "full", x86_64: "unsupported" }, windows: { x86_64: "unsupported", arm64: "unsupported" } }} />
 
-`yobu "kiso/thread";` 提供原生线程启动、汇合与有界多生产者多消费者（MPMC）通道 `Channel<T>`。在 `Mio-2.2.0`（`86d3e4a`）中，该模块在 **`linux-amd64`** 与 **`darwin-arm64`** 上可用；`linux-arm64`、`darwin-amd64`、`windows-amd64` 与 `windows-arm64` 会在编译期或运行期 fail-closed 拒绝，不会静默回退到单线程执行。
+`yobu "kiso/thread";` 提供原生线程启动、汇合与有界多生产者多消费者（MPMC）通道 `Channel<T>`。在 `Mio-2.2.0`（`cd18c95`）中，该模块在 **`linux-amd64`** 与 **`darwin-arm64`** 上可用；`linux-arm64`、`darwin-amd64`、`windows-amd64` 与 `windows-arm64` 会在编译期或运行期 fail-closed 拒绝，不会静默回退到单线程执行。
 
 ## 主要接口
 

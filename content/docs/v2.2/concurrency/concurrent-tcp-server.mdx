@@ -3,7 +3,7 @@ title: 综合项目：构建并发 TCP 服务端
 description: 组合 Native Thread、MPMC Channel、yuzuru、Reactor 与 Async TCP 构建事件循环 + Worker Pool 并发服务端，并核验当前能力边界。
 ---
 
-> **版本说明：** 本综合项目基于 Mio V2.2（`Mio-2.2.0`，`86d3e4a`），需同时具备 `kiso/thread` 与 `kiso/reactor`，因此仅支持 **`linux-amd64`** 与 **`darwin-arm64`**。
+> **版本说明：** 本综合项目基于 Mio V2.2（`Mio-2.2.0`，`cd18c95`），需同时具备 `kiso/thread` 与 `kiso/reactor`，因此仅支持 **`linux-amd64`** 与 **`darwin-arm64`**。
 
 ## 1. 学习目标
 
@@ -13,12 +13,12 @@ description: 组合 Native Thread、MPMC Channel、yuzuru、Reactor 与 Async TC
 
 ## 2. 前置知识
 
-- [使用 Mio 实现 Worker Pool](/docs/v2.2/learn/concurrency-worker-pool)
-- [实战：使用 Mio 编写异步 TCP Echo Server](/docs/v2.2/learn/async-tcp-server)
+- [使用 Mio 实现 Worker Pool](/docs/v2.2/concurrency/concurrency-worker-pool)
+- [实战：使用 Mio 编写异步 TCP Echo Server](/docs/v2.2/concurrency/async-tcp-server)
 
 ## 3. 原理介绍与当前能力边界核验
 
-在编写组合架构前，必须先核验 `Mio-2.2.0`（`86d3e4a`）对各组件混用的真实约束：
+在编写组合架构前，必须先核验 `Mio-2.2.0`（`cd18c95`）对各组件混用的真实约束：
 
 1. **允许的组合**：纯 Mio 实现的 `kiso/reactor` + `kiso/net/tcp_async` + `kiso/thread` + `yuzuru` **可以**在同一程序中组合。
    - **Reactor 线程安全边界**：`Reactor` 实例由主线程独占，所有 `submit`/`update`/`poll`/`cancel` 只在主线程调用；Worker 线程**只允许调用 `reactor.wake(r)`**（源码中为线程安全的 `eventfd`/`EVFILT_USER` 唤醒）。

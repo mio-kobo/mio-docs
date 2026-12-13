@@ -44,7 +44,7 @@ flowchart TB
 
 ## 核心常量与计算公式（源码溯源）
 
-以下常量与公式均直接提取自 `bunko/kiso/aot/lower/memory_runtime.mio`、`memory_policy.mio` 与 `large_objects.mio`（`Mio-2.2.0` 提交 `86d3e4a7`）：
+以下常量与公式均直接提取自 `bunko/kiso/aot/lower/memory_runtime.mio`、`memory_policy.mio` 与 `large_objects.mio`（`Mio-2.2.0` 提交 `cd18c957`）：
 
 | 项目 | 源码值 / 计算公式 | 说明 |
 | --- | --- | --- |
@@ -92,4 +92,4 @@ Runtime 内部的 `memory.snapshot` 结构体由 **8 个 `uint64` 字段**顺序
 | **`linux-amd64`** (`x64-marksweep-v1`) | `bunko/kiso/aot/lowerlinux/gc.mio` 实际预留 **`8589934592` B（`8 GiB`）** 堆空间（注：源码第 26 行注释误写为 `1 GiB`）+ **`536870912` B（`512 MiB`）** 标记栈 | 初始 GC 触发阈值 **`33554432` B（`32 MiB`）** + `66` 级空闲链表（16–512 B + 大对象链表）+ 多线程每线程 `24..56 B` 缓存 |
 | **`darwin-amd64` / `windows-amd64`** | 分别复用 `lowerlinux` 与 `lowerwinrt` 的 `x64-marksweep-v1` 布局 | 单线程 Mark-Sweep（`windows-amd64` 主路径偏向标量与无状态 DLL） |
 
-**源码引用（`Mio-2.2.0` 提交 `86d3e4a759b8190a0584c420d26557b45acb395f`）**：`bunko/kiso/aot/lower/memory_runtime.mio`、`bunko/kiso/aot/lower/memory_policy.mio`、`bunko/kiso/aot/lower/large_objects.mio`、`bunko/kiso/aot/lowerlinux/gc.mio`、`benchmarks/native-gc/M19c.md`、`benchmarks/native-gc/m19c-acceptance.json`。
+**源码引用（`Mio-2.2.0` 提交 `cd18c9594f4e93e6cfa414deaf9f3f75d540133c`）**：`bunko/kiso/aot/lower/memory_runtime.mio`、`bunko/kiso/aot/lower/memory_policy.mio`、`bunko/kiso/aot/lower/large_objects.mio`、`bunko/kiso/aot/lowerlinux/gc.mio`、`benchmarks/native-gc/M19c.md`、`benchmarks/native-gc/m19c-acceptance.json`。

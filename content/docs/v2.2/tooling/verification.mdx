@@ -9,9 +9,9 @@ Mio 的功能与工具链会随着版本变化，因此编写官方文档时，�
 
 ### V2.2.0 开发预览的验证范围
 
-当前开发基线：`Mio-2.2.0` 分支提交 `86d3e4a759b8190a0584c420d26557b45acb395f`（`VERSION` 为 `2.2.0`，CLI 字符串为 `mio v2.2.0-dev`）。V2.2.0 尚未发布正式 Release，因此**正式发行包验收（Verified）尚未执行**；各项新能力的源码、六平台原生 CI 与限制详见 [V2.2 版本与验证状态](/docs/v2.2/development) 与仓库 `docs/parity/README.md`。
+当前开发基线：`Mio-2.2.0` 分支提交 `cd18c9594f4e93e6cfa414deaf9f3f75d540133c`（`VERSION` 为 `2.2.0`，CLI 字符串为 `mio v2.2.0-dev`）。V2.2.0 尚未发布正式 Release，因此**正式发行包验收（Verified）尚未执行**；各项新能力的源码、六平台原生 CI 与限制详见 [V2.2 版本与验证状态](/docs/v2.2/development) 与仓库 `docs/parity/README.md`。
 
-- **自举 Seed 配置（`scripts/distribution/bootstrap.py`）**：`2.2.0` 使用已登记的 `trusted-native-v21` 不可变原生 Seed（`mio-v2.1.0-darwin-arm64`，SHA-256 `be555a5e51380a0151c3e4b17d57dd79120123ab170dae3103146d32ab5a0c79`）。候选/PR 流水线中该受信任 Seed 固定记为 `NOT_RUN`，正式稳定包发布需等到 `Mio-2.2.0` 打标并跑通 `distribution-pr.yml` 与 Sigstore attestation。
+- **自举 Seed 配置（`scripts/distribution/bootstrap.py`）**：`2.2.0` 使用已登记的 `trusted-native-v21` 不可变原生 Seed（`mio-v2.1.0-darwin-arm64`，SHA-256 `be555a5e51380a0151c3e4b17d57dd79120123ab170dae3103146d32ab5a0c79`），可通过 `bootstrap.py --list` 列出可用配置。Core 与 Full 发行归档面向 `darwin-arm64`、`linux-amd64` 与 `windows-amd64`；候选/PR 流水线中该受信任 Seed 固定记为 `NOT_RUN`，正式稳定包发布需等到 `Mio-2.2.0` 打标并跑通 `distribution-pr.yml` 与 Sigstore attestation。
 - **Bunko 覆盖检查**：`tests/bunko-matrix/bunko-test-matrix.md` 与 `scripts/ci/bunko_matrix.py` 仅统计原生执行结果；交叉编译产物不计入原生通过。
 
 ### V2.1 的验证范围（历史正式基线）

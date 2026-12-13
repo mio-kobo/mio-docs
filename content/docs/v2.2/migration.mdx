@@ -5,14 +5,14 @@ description: Mio-2.2.0 相对 V2.1.2 的语言、标准库、CLI 与运行时变
 
 ## 概览
 
-本页对照 [V2.1（v2.1.2）](/docs/v2.1) 与 `Mio-2.2.0` 开发分支（`86d3e4a`）。
+本页对照 [V2.1（v2.1.2）](/docs/v2.1) 与 `Mio-2.2.0` 开发分支（`cd18c95`）。
 
 | 范围 | V2.1.2 | V2.2.0（开发预览） |
 | --- | --- | --- |
 | 保留关键字 | 18 个（V05） | 新增 `yuzuru`（语言版本 V06） |
 | C ABI 语法 | 无语言级语法 | 支持 `= c "<lib>" "<sym>"` 与 `export "<sym>"` |
 | Native AOT 目标 | 3 个（`darwin-arm64`、`linux-amd64`、`windows-amd64`） | 6 个（新增 `linux-arm64`、`darwin-amd64`、`windows-arm64`） |
-| 并发与通道 | 无用户级并发原语 | 新增 `kiso/thread`（`linux-amd64`）与 `yuzuru` 零拷贝传递 |
+| 并发与通道 | 无用户级并发原语 | 新增 `kiso/thread`（`linux-amd64`、`darwin-arm64`）与 `yuzuru` 零拷贝传递 |
 | 事件循环与异步网络 | 仅阻塞 IPv4 TCP（`kiso/net/tcp`） | 新增 `kiso/reactor` 与 `kiso/net/tcp_async` |
 | 原生 FFI 库 | 无标准库级接口 | 新增 `kiso/ffi`、`kiso/ffi/linux`、`kiso/ffi/darwin` |
 | 既有包扩展 | — | `os.getenv`、`encoding/binary` 写入与 patch、`mochi.has_win64_c` |

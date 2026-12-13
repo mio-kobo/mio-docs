@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "verifiedOn": "2026-11-30",
+  "verifiedOn": "2026-12-13",
   "defaultVersion": "v2.1",
   "versions": [
     {
@@ -77,7 +77,7 @@
       ],
       "release": null,
       "source": {
-        "commit": "86d3e4a759b8190a0584c420d26557b45acb395f",
+        "commit": "cd18c9594f4e93e6cfa414deaf9f3f75d540133c",
         "ref": "Mio-2.2.0",
         "cliVersion": "mio v2.2.0-dev"
       },

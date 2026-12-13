@@ -29,8 +29,8 @@ description: Mio V2.2 基于 epoll 与 kqueue 的原生就绪通知接口、生�
 
 1. **水平触发（Level-Triggered）**：只要缓冲区仍可读/可写，就绪状态会持续触发，直到调用方通过 `tcp_async` 排空到 `pending == hai`。
 2. **代际防串扰**：每个 `slot` 绑定单调递增的 `generation`（`token = generation * 1048576 + slot + 1`），即使句柄关闭后槽位被复用，内核在途旧事件也会在 `poll` 时被识别为过期并丢弃。
-3. **GC 根追踪与阻塞进度**：Reactor 在 `handles` 数组中持有待决套接字的托管引用以保证 GC 可达；在 `linux-amd64` 多线程运行时下，线程阻塞在 `poll` 中前会发布栈帧根并让出运行态，使其他线程的 GC 得以推进。
-4. **并发限制**：除 `wake` 外，Reactor 实例非线程安全，应由单一 OS 线程持有。
+3. **GC 根追踪与阻塞进度**：Reactor 在 `handles` 数组中持有待决套接字的托管引用以保证 GC 可达；在 `linux-amd64` 多线程运行时下，线程阻塞在 `poll`、TCP 阻塞调用或文件 `open`/`read`/`write`、标准输入 `poll`、子进程 `wait` 中前会发布栈帧根并让出运行态，使其他线程的 GC 得以推进。
+4. **并发限制与跨线程唤醒**：除 `wake` 外，Reactor 实例非线程安全，应由单一 OS 线程持有；`bunko/kiso/reactor/threaded` 已在 `linux-amd64` 与 `darwin-arm64` 上验证跨线程就绪与重复 `wake` 调用。
 
 ## 完整示例：Reactor 事件循环
 
