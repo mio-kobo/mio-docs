@@ -78,6 +78,12 @@ export default defineConfig({
   site: process.env.MIO_DOCS_SITE_URL ?? 'https://mio.kaelexvp.cc',
   output: 'static',
   trailingSlash: 'ignore',
+  redirects: {
+    '/docs/v2.1.2': '/docs/v2.1/',
+    '/docs/v2.1.2/getting-started': '/docs/v2.1/getting-started/',
+    '/docs/v2.1.2/learn': '/docs/v2.1/learn/',
+    '/docs/v2.1.2/migration': '/docs/v2.1/migration/',
+  },
   build: { format: 'directory', assets: 'assets', inlineStylesheets: 'never' },
   publicDir: repo + 'public',
   integrations: [react()],
