@@ -16,8 +16,8 @@ export default function Home() {
         <div className="hero-copy">
           <h1 id="hero-title"><span className="hero-name">Mio</span>小巧的核心，<br /><span>清晰地表达。</span></h1>
           <p className="hero-intro">认识 Mio，一门采用日语罗马音关键字的静态强类型编程语言。以精简的语言核心，组合按需导入的 Bunko 标准库。</p>
-          <Link className="home-version" href="/docs/versions"><span className="release-dot" aria-hidden="true" />默认文档：{versionLabel(getVersion(defaultVersion)!)}<ArrowUpRight size={14} aria-hidden="true" /></Link>
-          <div className="hero-actions"><Link className="primary-action" href="/download/2.0.0">下载 Mio v2.0.0 <ArrowRight size={18} aria-hidden="true" /></Link><Link className="secondary-action" href="/docs/v2.0/learn">开始学习 <ArrowRight size={18} aria-hidden="true" /></Link></div>
+          <Link className="home-version" href={`/docs/${defaultVersion}`}><span className="release-dot" aria-hidden="true" />默认文档：{versionLabel(getVersion(defaultVersion)!)}<ArrowUpRight size={14} aria-hidden="true" /></Link>
+          <div className="hero-actions"><Link className="primary-action" href="/download/2.0.0">下载 Mio v2.0.0 <ArrowRight size={18} aria-hidden="true" /></Link><Link className="secondary-action" href={`/docs/${defaultVersion}/learn`}>开始学习 <ArrowRight size={18} aria-hidden="true" /></Link></div>
           <p className="hero-note">当前执行路径：Mio 源码 → Mochi 字节码 → Mochi VM</p>
         </div>
         <HomeCode />
