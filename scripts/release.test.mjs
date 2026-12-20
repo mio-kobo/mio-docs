@@ -77,6 +77,13 @@ test('published routes, canonical, downloads and SEO promote V2 and exclude deve
   const r=await fetch(new URL(path,base));assert.equal(r.status,200,path);const html=await r.text();
   assert.match(html,/rel="canonical"/);assert.equal((html.match(/<h1[ >]/g)??[]).length,1,path);
   assert.ok(!/<meta name="robots" content="noindex/.test(html));
+  if (path === '/') {
+   const primaryDownload = html.match(/<a\b[^>]*class="primary-action"[^>]*>[^<]*/u)?.[0];
+   const stablePath = stableDownload ? `/download/${stableDownload.version}/` : '/download/';
+   const stableLabel = stableDownload ? `下载 Mio v${stableDownload.version}` : '下载 Mio';
+   assert.ok(primaryDownload?.includes(`href="${stablePath}"`), 'home download links to the default release');
+   assert.equal(primaryDownload?.split('>').at(-1)?.trim(), stableLabel, 'home download displays the matching release version');
+  }
   const download = path === '/download' ? stableDownload : downloadManifest.releases.find(item => path === `/download/${item.version}`);
   if (download && path === '/download/2.0.0') {
    assert.ok(html.includes(download.releaseUrl));
