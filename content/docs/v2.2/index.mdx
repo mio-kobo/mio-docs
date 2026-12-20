@@ -1,5 +1,5 @@
 ---
-title: Mio V2.2 · 开发预览
+title: Mio V2.2
 description: Mio V2.2.0 的六平台 Native AOT、yuzuru 所有权转移、原生并发、事件循环、共享库与 C FFI。
 ---
 
@@ -7,7 +7,9 @@ Mio 是一门使用**日语罗马字关键字**的静态强类型编程语言。
 
 V2.2 在 [V2.1](/docs/v2.1) 的基础上，将 Native AOT 扩展到**六个平台目标**，引入显式所有权转移关键字 `yuzuru`（语言版本 V06）、`kiso/thread` 原生线程与通道、`kiso/reactor` / `kiso/net/tcp_async` 事件循环与非阻塞 TCP、动态库生成（`.dylib` / `.so` / `.dll`）与 C FFI、**Shio(潮) 增量构建缓存**、**Flight Recorder（`--record` / `mio trace`）**，以及原生格式化与检查命令 `mio fmt` / `mio lint`。已经使用 V2.1 的读者可以直接查看 [从 V2.1 迁移到 V2.2](/docs/v2.2/migration)；当前开发状态与平台边界见 [V2.2 版本与验证状态](/docs/v2.2/development)。
 
-V2.2 文档的审计基线是 `Mio-2.2.0` 分支的提交 `cd18c9594f4e93e6cfa414deaf9f3f75d540133c`。Shio 和 Flight Recorder 的说明参考了该分支后续提交 `f453e1a3dd1a5e6f64cb69f470e47e0e8753e114`。
+[Mio v2.2.0](https://github.com/mio-kobo/mio/releases/tag/v2.2.0) 已正式发布，标签源码提交为 `385f8d89c0571d346a3f052a9434e960f39736e8`。前往[下载安装包](/download/2.2.0)，或查看[发行说明](/releases/2.2.0)。
+
+开发阶段的文档审计基线是 `Mio-2.2.0` 分支的提交 `cd18c9594f4e93e6cfa414deaf9f3f75d540133c`。Shio 和 Flight Recorder 的说明参考了该分支后续提交 `f453e1a3dd1a5e6f64cb69f470e47e0e8753e114`。
 
 ## V2.2 新增内容概览
 

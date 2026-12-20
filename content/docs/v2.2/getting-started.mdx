@@ -1,14 +1,17 @@
 ---
 title: Getting Started · Mio V2.2
-description: 开始使用 Mio V2.2 开发预览：从源码构建本地 CLI、基础语法示例与兼容说明。
+description: 安装 Mio V2.2.0，运行第一个程序，并了解从源码构建的选项。
 ---
 
-## 开始使用 Mio V2.2（开发预览）
+## 安装 Mio V2.2.0
 
-V2.2（`Mio-2.2.0` 分支，基线提交 `cd18c9594f4e93e6cfa414deaf9f3f75d540133c`）当前处于开发预览阶段，**尚未发布预编译的正式 V2.2.0 发行归档**。
+[Mio v2.2.0](https://github.com/mio-kobo/mio/releases/tag/v2.2.0) 是当前稳定版本，标签源码提交为 `385f8d89c0571d346a3f052a9434e960f39736e8`。官方下载提供 macOS ARM64、Linux AMD64 和 Windows AMD64 的 Core 与 Full 发行包。
 
-- 如需体验或开发 V2.2 新增能力（`yuzuru`、`kiso/thread`、`kiso/reactor`、`kiso/net/tcp_async`、`kiso/ffi`、六平台目标、`mio fmt`、共享库构建），请按下方[从源码构建](#从源码构建-mio-v220)或[自托管工具链](/docs/v2.2/tooling/selfhost)准备本地 CLI。
-- 如需下载已正式发布的稳定版二进制包，或使用网页端在线 Playground，请使用最新稳定版本 [V2.1（v2.1.2）](/docs/v2.1/getting-started)。V2.1 网页 Playground 仅运行 V2.1 参考 VM，不包含 V2.2 新增语言特性与标准库模块。
+1. 在[官方下载页](/download/2.2.0)选择平台与架构，核对 SHA-256。
+2. 初次安装建议选择 Full，它自带 Bunko。Core 需要另行配置标准库。详见[发行包说明](/docs/v2.2/tooling/distribution)。
+3. 解压后，将安装目录下的 `bin` 加入 `PATH`，运行 `mio version`。CLI 显示字符串与 GitHub 发行标签分别记录。
+
+网页 Playground 使用 V2.1 参考 VM。V2.2 新增特性示例请使用本地原生 CLI。
 
 ## 运行第一个程序
 
@@ -116,10 +119,10 @@ mio test .
 
 ## 从源码构建 Mio V2.2.0
 
-在获得 `Mio-2.2.0` 分支源码并准备好兼容 Go 环境后，可先构建参考 CLI（用于静态检查与开发验证），或按自举文档构建原生 CLI：
+在获得 `v2.2.0` 标签源码并准备好兼容 Go 环境后，可先构建参考 CLI（用于静态检查与开发验证），或按自举文档构建原生 CLI：
 
 ```sh
-git clone --branch Mio-2.2.0 https://github.com/mio-kobo/mio.git mio-source
+git clone --branch v2.2.0 https://github.com/mio-kobo/mio.git mio-source
 cd mio-source
 
 go build -o mio-ref ./cmd/mio

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "verifiedOn": "2026-12-13",
-  "defaultVersion": "v2.1",
+  "verifiedOn": "2026-12-20",
+  "defaultVersion": "v2.2",
   "versions": [
     {
       "id": "v1.0",
@@ -70,18 +70,23 @@
     {
       "id": "v2.2",
       "version": "2.2",
-      "status": "Development",
-      "maintenance": "preview",
+      "status": "Stable",
+      "maintenance": "maintained",
       "locales": [
         "zh-CN"
       ],
-      "release": null,
-      "source": {
-        "commit": "cd18c9594f4e93e6cfa414deaf9f3f75d540133c",
-        "ref": "Mio-2.2.0",
-        "cliVersion": "mio v2.2.0-dev"
+      "release": {
+        "tag": "v2.2.0",
+        "url": "https://github.com/mio-kobo/mio/releases/tag/v2.2.0",
+        "publishedAt": "2026-12-20T06:32:05Z",
+        "prerelease": false
       },
-      "frozen": false
+      "source": {
+        "commit": "385f8d89c0571d346a3f052a9434e960f39736e8",
+        "ref": "v2.2.0",
+        "cliVersion": "mio v2.2.0-dev (pure Mio Native AOT; development candidate)"
+      },
+      "frozen": true
     }
   ]
 }

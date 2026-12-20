@@ -1,14 +1,14 @@
 import { getVersion } from '@/lib/versions.mjs';
 import { canonicalPath, siteUrl } from '@/lib/seo';
 import { releasePlan } from '@/lib/releases.mjs';
-import { patchReleaseMetadata } from '../components/release-2.1.2';
+import { seriesReleasePages } from '../components/series-release';
 import { source } from '../lib/source';
 
 export function GET() {
   const paths = ['/', '/download', '/docs/versions'];
   if (releasePlan.mode !== 'prepared') {
     paths.push('/releases/2.0.0', '/releases/2.0.0/migration', '/download/2.0.0');
-    paths.push(...Object.values(patchReleaseMetadata).map(page => String(page.alternates?.canonical)));
+    paths.push(...seriesReleasePages.map(page => page.path));
   }
   for (const page of source.getPages()) {
     const version = getVersion(page.slugs[0]);

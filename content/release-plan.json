@@ -1,12 +1,12 @@
 {
-  "version": "2.1.2",
+  "version": "2.2.0",
   "mode": "published",
-  "docsVersion": "v2.1",
-  "previousStable": "v2.0",
+  "docsVersion": "v2.2",
+  "previousStable": "v2.1",
   "released": true,
-  "releaseUrl": "https://github.com/mio-kobo/mio/releases/tag/v2.1.2",
-  "publishedAt": "2026-11-10T08:11:15Z",
-  "sourceCommit": "7903f6d18a37b3e4a84fb381f019d1683d3fb81a",
+  "releaseUrl": "https://github.com/mio-kobo/mio/releases/tag/v2.2.0",
+  "publishedAt": "2026-12-20T06:32:05Z",
+  "sourceCommit": "385f8d89c0571d346a3f052a9434e960f39736e8",
   "acceptance": null,
-  "publicationEvidence": "verification/v2.1.2-release/promotion.json"
+  "publicationEvidence": "verification/v2.2.0-release/promotion.json"
 }

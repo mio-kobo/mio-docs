@@ -48,7 +48,7 @@ for (const file of walk(dist).filter(file => file.endsWith('.html'))) {
   inspect(parse(readFileSync(file, 'utf8')), summary);
   pages.set(path, summary);
 }
-const routes = new Set(['', 'download', 'download/2.0.0', 'releases/2.0.0', 'releases/2.0.0/migration', 'download/2.1.2', 'releases/2.1.2', 'releases/2.1.2/migration', 'docs', 'zh-CN/docs']);
+const routes = new Set(['', 'download', 'download/2.0.0', 'releases/2.0.0', 'releases/2.0.0/migration', 'download/2.1.2', 'releases/2.1.2', 'releases/2.1.2/migration', 'download/2.2.0', 'releases/2.2.0', 'releases/2.2.0/migration', 'docs', 'zh-CN/docs']);
 for (const { slug, locale } of localizedDocs) {
   if (locale === 'zh-CN') {
     routes.add('docs/' + slug);
