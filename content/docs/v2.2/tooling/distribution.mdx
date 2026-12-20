@@ -85,11 +85,7 @@ mio version
 
 ## 包管理器安装渠道
 
-除手动下载归档外，仓库还提供了以下包管理器分发定义（具体可用状态以各仓库审核进度为准）：
-
-- **macOS ARM64（Homebrew）**：`brew tap mio-kobo/mio` 后执行 `brew install mio`（Full）或 `brew install mio-core`（Core）；两者均提供 `mio` 命令，切换前需先卸载旧包。
-- **Windows AMD64（Chocolatey）**：`choco install mio`（Full）或 `choco install mio-core`（Core）；通过 Shim 调用，项目与配置请保存在包目录之外。
-- **Linux AMD64（APT）**：配置 `https://mio-kobo.github.io/mio-apt` 的签名源与 GPG 公钥后，执行 `sudo apt-get install mio`（或 `mio-core`）。
+有关 Homebrew、APT 软件源和 Chocolatey 社区包的完整命令，请参阅[包管理器安装说明](/docs/v2.2/getting-started#使用包管理器安装)。使用 Chocolatey 时，请将项目和配置保存在包管理器的安装目录之外。
 
 ## V2.2.0 自举配置
 

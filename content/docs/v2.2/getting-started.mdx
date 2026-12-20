@@ -7,6 +7,57 @@ description: 安装 Mio V2.2.0，运行第一个程序，并了解从源码构�
 
 [Mio v2.2.0](https://github.com/mio-kobo/mio/releases/tag/v2.2.0) 是当前稳定版本，标签源码提交为 `385f8d89c0571d346a3f052a9434e960f39736e8`。官方下载提供 macOS ARM64、Linux AMD64 和 Windows AMD64 的 Core 与 Full 发行包。
 
+### 使用包管理器安装
+
+初次安装建议选择 Full（包名 `mio`），它内嵌 Bunko 标准库。Core（包名 `mio-core`）需要另行配置 Bunko。
+
+#### macOS ARM64 · Homebrew
+
+在装有 Homebrew 的 Apple Silicon Mac 上添加 [Mio tap](https://github.com/mio-kobo/homebrew-mio)，然后安装并验证版本。
+
+```sh
+brew tap mio-kobo/mio
+brew install mio
+mio version
+```
+
+安装 Core 时使用 `brew install mio-core`。两个公式都提供 `mio` 命令，切换时先卸载当前安装的版本。
+
+#### Linux AMD64 · APT
+
+在使用 APT 的 AMD64 系统上，首次安装前先下载 [Mio 仓库](https://github.com/mio-kobo/mio-apt)的签名公钥，并与维护者通过可信渠道提供的指纹核对。
+
+```sh
+curl -fsSLo mio-archive-keyring.gpg https://mio-kobo.github.io/mio-apt/mio-archive-keyring.gpg
+gpg --show-keys --with-fingerprint mio-archive-keyring.gpg
+```
+
+确认指纹后添加软件源，再更新索引并安装。
+
+```sh
+sudo install -D -m 0644 mio-archive-keyring.gpg /etc/apt/keyrings/mio.gpg
+printf '%s\n' 'deb [arch=amd64 signed-by=/etc/apt/keyrings/mio.gpg] https://mio-kobo.github.io/mio-apt stable main' |
+  sudo tee /etc/apt/sources.list.d/mio.list
+sudo apt-get update
+sudo apt-get install mio
+mio version
+```
+
+安装 Core 时使用 `sudo apt-get install mio-core`。两个包都提供 `mio`，切换时请检查 APT 提示的替换操作。
+
+#### Windows AMD64 · Chocolatey
+
+按[官方说明](https://docs.chocolatey.org/en-us/choco/setup/)安装 Chocolatey 后，打开管理员 PowerShell 并运行以下命令。
+
+```powershell
+choco install mio
+mio version
+```
+
+安装 Core 时运行 `choco install mio-core`，并用 `mio-core version` 验证。Chocolatey 的 Full 和 Core 使用不同命令，可以并存。
+
+### 手动安装发行包
+
 1. 在[官方下载页](/download/2.2.0)选择平台与架构，核对 SHA-256。
 2. 初次安装建议选择 Full，它自带 Bunko。Core 需要另行配置标准库。详见[发行包说明](/docs/v2.2/tooling/distribution)。
 3. 解压后，将安装目录下的 `bin` 加入 `PATH`，运行 `mio version`。CLI 显示字符串与 GitHub 发行标签分别记录。
