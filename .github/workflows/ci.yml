@@ -16,6 +16,8 @@ jobs:
       - run: npm ci
       - if: github.event_name == 'pull_request' && github.base_ref == 'main'
         run: npm run check:release -- --production
+      - name: Validate documentation versions
+        run: npm run test:versions
       - run: npm run types:check
       - run: npm run check:links
       - run: npm run check:playground
