@@ -5,7 +5,7 @@ description: Mio V2.2.0-dev 原生 CLI 的命令、六平台目标、共享库�
 
 ## 原生 CLI <PlatformSupport showArch={true} systems={{ macos: { arm64: "full", x86_64: "full" }, linux: { x86_64: "full", arm64: "full" }, windows: { x86_64: "full", arm64: "full" } }} />
 
-本页依据 `Mio-2.2.0` 开发分支（基线提交 `cd18c9594f4e93e6cfa414deaf9f3f75d540133c`，`selfhost/cli/main.mio`）整理。V2.2 尚未正式发布；如需核对已正式发行的三平台包，请参阅 [V2.1 Native CLI](/docs/v2.1/tooling/native-cli) 与 [验证与来源](/docs/v2.2/tooling/verification)。
+本页依据 `Mio-2.2.0` 分支（基线提交 `f453e1a3dd1a5e6f64cb69f470e47e0e8753e114`，`selfhost/cli/main.mio`）整理。V2.2 正式 Release 尚未打标；如需核对已正式发行的三平台包，请参阅 [V2.1 Native CLI](/docs/v2.1/tooling/native-cli) 与 [验证与来源](/docs/v2.2/tooling/verification)。
 
 ### 命令及用途
 
@@ -13,12 +13,15 @@ description: Mio V2.2.0-dev 原生 CLI 的命令、六平台目标、共享库�
 | --- | --- |
 | `version`、`help` | 版本与按功能分组的帮助信息 |
 | `check` | 检查源码（含 V06 `yuzuru` 所有权与 C ABI 校验）并输出诊断 |
-| `build` | 默认走原生构建；支持 `--emit=mochi\|dll\|object`、`--shared`、`--kind=dylib` |
+| `build` | 默认走原生构建；支持 `--emit=mochi\|dll\|object`、`--shared`、`--kind=dylib`、`--incremental` |
 | `run` | 从源码构建当前宿主的原生镜像，写入私有临时目录并启动子进程 |
 | `exec` | 读取 Mochi 字节码（最高 v16），再编译/启动原生程序 |
 | `disasm` | 查看字节码结构 |
 | `fmt` <FeatureBadge status="new" since="2.2" /> | 格式化 `.mio` 源码（4 空格缩进）并整理 `yobu` 导入（`--check`、`--diff`、`--stdin`、`--stdin-filepath`、`--no-organize-imports`） |
-| `test` | 交由 `selfhost/testrunner` 在隔离原生子进程中执行 |
+| `lint` <FeatureBadge status="new" since="2.2" /> | 检查未使用变量/导入、不可达代码与恒真/恒假条件（`--list-rules`、`--deny-warnings`） |
+| `clean` <FeatureBadge status="new" since="2.2" /> | 配合 `--cache` 清理 Shio 增量构建缓存 |
+| `trace` <FeatureBadge status="new" since="2.2" /> | 查看原生运行时 Flight Recorder 录制文件，支持导出 Perfetto JSON（`-o`） |
+| `test` | 交由 `selfhost/testrunner` 在隔离原生子进程中执行（支持 `-j` / `--jobs` 并行） |
 | `lsp` | 交由 `selfhost/lsp/rpc` 的 stdio 服务器（支持 `rename`、格式化与 `Organize Imports`） |
 
 注意：V2.0.0 正式 Go CLI 的 `mio run` 与 `mio exec` 使用 Mochi VM；V2.1+ Native CLI 则采用**原生编译与进程启动**流程，不能混为一谈。
@@ -32,10 +35,13 @@ description: Mio V2.2.0-dev 原生 CLI 的命令、六平台目标、共享库�
 | `--shared`、`--kind=dylib\|exe`、`--export <src=sym>` <FeatureBadge status="new" since="2.2" /> | `--shared` 构建 Linux AMD64 `.so`（支持多模块目录）；`--kind=dylib --export <src=sym>` 构建 Darwin ARM64 `.dylib` |
 | `--linker <path\|native>`、`--soname <name>` <FeatureBadge status="new" since="2.2" /> | 为 Linux 共享库指定链接器或纯 Mio ELF 链接器 `--linker native`（不可用时直接报错，不静默回退到系统链接器） |
 | `--link`、`-L`、`-l`、`-F`、`-framework`、`--rpath` <FeatureBadge status="new" since="2.2" /> | 链接外部 `.o`/`.a`/`.so`/`.dylib`、搜索路径、Darwin Framework 与运行时搜索路径 |
+| `--incremental`、`--cache-dir <dir>`、`--cache` <FeatureBadge status="new" since="2.2" /> | 启用 Shio 增量缓存、覆盖 `MIO_CACHE`/系统默认缓存根目录（`build` 中 `--cache-dir` 须配合 `--incremental`），或搭配 `clean --cache` 清理缓存 |
+| `--record <path>`、`--record-memory` <FeatureBadge status="new" since="2.2" /> | 仅用于 Darwin ARM64 可执行文件的 `build` / `run`，录制 GC、safepoint、阻塞区与线程生命周期（与 C ABI、符号表及外部链接选项互斥） |
 | `--bunko-root <directory>` | 显式指定 Bunko 路径 |
 | `--target=<target>` <FeatureBadge status="updated" since="2.2" /> | 支持 `darwin-arm64`、`linux-amd64`、`linux-arm64`、`darwin-amd64`、`windows-amd64`、`windows-arm64` |
 | `--gc-stress` | 源码原生构建的 GC 压力测试选项 |
 | `--observe`、`--emit-symbols <file>` | 仅用于 Darwin ARM64 源码原生 `build`，不能与 `--emit=mochi` 或 `--emit=dll` 合用 |
+| `-j <N>`、`--jobs <N>` <FeatureBadge status="new" since="2.2" /> | 在 `mio test` 中并行运行最多 `N` 个测试包（默认 `1`） |
 | `--format=human\|short\|json` | 选择源码诊断或测试报告形式 |
 | `--color=auto\|always\|never` | 控制诊断与帮助文本的颜色输出 |
 | `--theme=auto\|dark\|light` | 选择帮助与诊断的语义调色板（`auto` 依次读取 `MIO_THEME` 与 `COLORFGBG`） |
@@ -43,7 +49,7 @@ description: Mio V2.2.0-dev 原生 CLI 的命令、六平台目标、共享库�
 | `--verbose` | 开启详细诊断（含链接命令回显） |
 | `--` | 对 `run` / `exec` 分隔后续用户程序参数 |
 
-`test`、`fmt` 与 `lsp` 使用各自的子命令选项解析。无效的 Bunko 根目录返回 `E_BUNKO_ROOT` 和退出码 2；源码类型错误返回退出码 1；`mio fmt --check` 在需要格式化时返回 1、失败时返回 2。
+`test`、`fmt`、`lint` 与 `lsp` 使用各自的子命令选项解析。无效的 Bunko 根目录返回 `E_BUNKO_ROOT` 和退出码 2；源码类型错误返回退出码 1；`mio fmt --check` 在需要格式化时返回 1、失败时返回 2。
 
 ### 共享库构建示例
 
@@ -90,8 +96,55 @@ mio build Hello.mio --target=windows-arm64 -o hello-windows-arm64.exe
 
 `mio build` 默认使用当前宿主目标。交叉编译仅代表可执行文件生成，不同目标的线程、Reactor、C ABI 与共享库支持边界见 [六平台统一能力矩阵](/docs/v2.2/development#六平台统一能力矩阵)。
 
+### WASI preview1 开发预览
+
+`wasm32-wasi` 将 Mio 源码或 Mochi 字节码编译成可在 WASI preview1 宿主中运行的 `.wasm` 命令模块。以下示例对应开发预览提交 `0652c0ef`，当前由 [WASI 后端草稿 PR #192](https://github.com/mio-kobo/mio/pull/192) 跟踪。
+
+点击 V2.2 文档代码块下方的「运行」，即可在浏览器中用 WASI 执行预编译的原例。「检查」和编辑后的运行使用 V2.2 参考 VM，输出面板会标明实际使用的引擎。
+
+在 Apple Silicon macOS 上，用该提交里的原生种子构建 CLI。示例使用 Node.js 26.14.0 的 WASI 宿主执行模块。
+
+```sh
+git clone https://github.com/mio-kobo/mio.git mio-wasi-preview
+cd mio-wasi-preview
+git switch --detach 0652c0ef04815160fc7f0d9a0a254472edb80aef
+
+work=$(mktemp -d /tmp/mio-wasi-preview.XXXXXX)
+TMPDIR=/tmp ./bootstrap/seeds/native-v21/mio-v2.1.0-darwin-arm64 \
+  build selfhost/cli --bunko-root bunko -o "$work/mio"
+
+source=tests/native-differential/cases/hello_constant.mio
+"$work/mio" build "$source" --bunko-root bunko --target=wasm32-wasi -o "$work/hello.wasm"
+node --no-warnings tests/native-differential/run-wasi.mjs --run "$work/hello.wasm"
+```
+
+```text title="output"
+42
+```
+
+也可以先保存 Mochi 字节码，再生成同一个程序的 WASI 模块。在任一 WASI 构建命令上加 `--gc-stress`，可让运行时在每次分配时执行 GC。
+
+```sh
+"$work/mio" build "$source" --bunko-root bunko --emit=mochi -o "$work/hello.mochi"
+"$work/mio" build "$work/hello.mochi" --bunko-root bunko --target=wasm32-wasi -o "$work/hello.wasm"
+```
+
+`mio build` 负责生成模块，Node WASI 负责启动模块的 `_start`。[WASI 差分测试与运行脚本](https://github.com/mio-kobo/mio/blob/0652c0ef04815160fc7f0d9a0a254472edb80aef/tests/native-differential/README.md#wasi-preview1)。
+
+### Shio 增量缓存与 Flight Recorder 示例
+
+```sh
+# 启用 Shio 增量构建缓存（写入 OS 用户缓存目录，或用 --cache-dir / MIO_CACHE 覆盖）
+mio build app --incremental -o app
+mio clean --cache
+
+# Darwin ARM64 运行时录制（写入 .mttd / trace 文件，并导出 Perfetto JSON）
+mio run app.mio --record app.mttd
+mio trace app.mttd -o app-perfetto.json
+```
+
 ### 开发边界
 
 CLI 由编译前端、原生构建流程、字节码工具、测试运行器和语言服务器等组件组成。有关实现结构、完整自举与版本验证的技术细节，请阅读 [自托管工具链](/docs/v2.2/tooling/selfhost) 和 [验证与来源](/docs/v2.2/tooling/verification)。
 
-来源：`selfhost/cli/main.mio`、`selfhost/usage/usage.mio`（`cd18c9594f4e93e6cfa414deaf9f3f75d540133c`）。
+来源：`selfhost/cli/main.mio`、`selfhost/usage/usage.mio`（`f453e1a3dd1a5e6f64cb69f470e47e0e8753e114`）。

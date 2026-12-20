@@ -91,8 +91,7 @@ mio version
 除手动下载归档外，仓库还提供了以下包管理器分发定义（具体可用状态以各仓库审核进度为准）：
 
 - **macOS ARM64（Homebrew）**：`brew tap mio-kobo/mio` 后执行 `brew install mio`（Full）或 `brew install mio-core`（Core）；两者均提供 `mio` 命令，切换前需先卸载旧包。
-- **Windows AMD64（WinGet）**：`winget install --id MioKobo.Mio --exact`（Full，命令为 `mio`）或 `MioKobo.Mio.Core`（Core，命令为 `mio-core`），使用自包含 Inno 安装程序管理用户 `PATH`。
-- **Windows AMD64（Chocolatey）**：`choco install mio`（Full）或 `choco install mio-core`（Core）；通过 Shim 调用，项目与配置请保存在包目录之外。不要与 WinGet 同时安装同一变体。
+- **Windows AMD64（Chocolatey）**：`choco install mio`（Full）或 `choco install mio-core`（Core）；通过 Shim 调用，项目与配置请保存在包目录之外。
 - **Linux AMD64（APT）**：配置 `https://mio-kobo.github.io/mio-apt` 的签名源与 GPG 公钥后，执行 `sudo apt-get install mio`（或 `mio-core`）。
 
 ## V2.2.0 开发预览与自举配置

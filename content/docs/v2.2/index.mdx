@@ -5,7 +5,9 @@ description: Mio V2.2.0 的六平台 Native AOT、yuzuru 所有权转移、原�
 
 Mio 是一门使用**日语罗马字关键字**的静态强类型编程语言。它以小巧的语言核心、明确的数值语义和按需导入的 **Bunko** 标准库为设计方向。
 
-V2.2（`Mio-2.2.0` 开发分支，当前基线提交 `cd18c9594f4e93e6cfa414deaf9f3f75d540133c`）在 [V2.1](/docs/v2.1) 的基础上，将 Native AOT 扩展到**六个平台目标**，引入显式所有权转移关键字 `yuzuru`（语言版本 V06）、`kiso/thread` 原生线程与通道、`kiso/reactor` / `kiso/net/tcp_async` 事件循环与非阻塞 TCP、动态库生成（`.dylib` / `.so` / `.dll`）与 C FFI，以及原生格式化命令 `mio fmt`。已经使用 V2.1 的读者可以直接查看 [从 V2.1 迁移到 V2.2](/docs/v2.2/migration)；当前开发状态与平台边界见 [V2.2 版本与验证状态](/docs/v2.2/development)。
+V2.2 在 [V2.1](/docs/v2.1) 的基础上，将 Native AOT 扩展到**六个平台目标**，引入显式所有权转移关键字 `yuzuru`（语言版本 V06）、`kiso/thread` 原生线程与通道、`kiso/reactor` / `kiso/net/tcp_async` 事件循环与非阻塞 TCP、动态库生成（`.dylib` / `.so` / `.dll`）与 C FFI、**Shio(潮) 增量构建缓存**、**Flight Recorder（`--record` / `mio trace`）**，以及原生格式化与检查命令 `mio fmt` / `mio lint`。已经使用 V2.1 的读者可以直接查看 [从 V2.1 迁移到 V2.2](/docs/v2.2/migration)；当前开发状态与平台边界见 [V2.2 版本与验证状态](/docs/v2.2/development)。
+
+V2.2 文档的审计基线是 `Mio-2.2.0` 分支的提交 `cd18c9594f4e93e6cfa414deaf9f3f75d540133c`。Shio 和 Flight Recorder 的说明参考了该分支后续提交 `f453e1a3dd1a5e6f64cb69f470e47e0e8753e114`。
 
 ## V2.2 新增内容概览
 
@@ -15,7 +17,15 @@ V2.2（`Mio-2.2.0` 开发分支，当前基线提交 `cd18c9594f4e93e6cfa414deaf
 | Native AOT 六平台 | 扩展至 `darwin-arm64`、`linux-amd64`、`linux-arm64`、`darwin-amd64`、`windows-amd64`、`windows-arm64` | [Native AOT](/docs/v2.2/internals/native-aot) |
 | 并发与异步网络 | 新增 `kiso/thread`（`linux-amd64`、`darwin-arm64`）、`kiso/reactor`（`epoll`/`kqueue`）与 `kiso/net/tcp_async` | [Bunko 标准库](/docs/v2.2/kiso) |
 | 共享库与动态 FFI | 支持 `--shared` / `--kind=dylib` / `--emit=dll` 与纯 Mio ELF64 `ET_DYN` 链接器；新增 `kiso/ffi` | [Native CLI](/docs/v2.2/tooling/native-cli)、[kiso/ffi](/docs/v2.2/kiso/ffi) |
-| 格式化与 LSP | 新增 `mio fmt`（含导入整理）；LSP 支持 `rename`、格式化与 `source.organizeImports` | [Native CLI](/docs/v2.2/tooling/native-cli)、[MioCore LSP](/docs/v2.2/tooling/lsp) |
+| Shio 增量构建 | 支持 `--incremental`、`--cache-dir`、`MIO_CACHE`、`clean --cache` 与 OS 级全局缓存目录（`.shio_log` / `.mioi`） | [Native CLI](/docs/v2.2/tooling/native-cli) |
+| Flight Recorder | Darwin ARM64 原生运行期录制（`--record` / `--record-memory`）与 `mio trace` / Perfetto JSON 导出 | [Native CLI](/docs/v2.2/tooling/native-cli) |
+| 格式化、检查与 LSP | 新增 `mio fmt`、`mio lint`；LSP 支持 `rename`、格式化与 `source.organizeImports` | [Native CLI](/docs/v2.2/tooling/native-cli)、[MioCore LSP](/docs/v2.2/tooling/lsp) |
+
+## 已知边界与后续计划
+
+- 不可变自举种子 `bootstrap-v2.2.0-seed.1`（`darwin-arm64`）已发布，供后续 `v2.2.1` / `v2.3.0` 使用；自举编译器相等性白名单记录见提交 `3384f847`。
+- `linux-arm64`、`darwin-amd64`、`windows-amd64` 与 `windows-arm64` 的原生线程支持，以及 Shio Phase 2 全链路多核 CGU 并行编译，规划在 `v2.3.0`。
+- Windows 控制台 Unicode 输出修复、中/日可选傲娇 i18n 输出模式，以及若干类型检查边界修复（P1-03 / P1-04 / P1-06）规划在 `v2.2.1`。
 
 ## Mio 特性
 
