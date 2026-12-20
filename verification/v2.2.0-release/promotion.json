@@ -1,0 +1,15 @@
+{
+  "verifiedOn": "2026-12-20",
+  "sourceCommit": "385f8d89c0571d346a3f052a9434e960f39736e8",
+  "releaseUrl": "https://github.com/mio-kobo/mio/releases/tag/v2.2.0",
+  "publishedAt": "2026-12-20T06:32:05Z",
+  "prerelease": false,
+  "artifact": {
+    "name": "mio-2.2.0-darwin-arm64-full.tar.gz",
+    "size": 1739488,
+    "sha256": "ad6efa73932851351ba7267d3af1ab535f59e27b88615bea93db229efa2b62b3"
+  },
+  "decision": "content/version-lifecycle.json",
+  "upstreamVerification": "https://github.com/mio-kobo/mio/actions/runs/50530161044",
+  "note": "Official tag matched the upstream verification report. All nine distribution files matched the GitHub asset sizes, digests, and published SHA256SUMS."
+}

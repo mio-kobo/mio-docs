@@ -1,17 +1,17 @@
 ---
 title: 验证与来源
-description: Mio V2.2 开发预览（Mio-2.2.0）的源码验证范围、V2.1 正式验证与 V2.0 历史基线边界。
+description: Mio V2.2.0 正式发行验证、开发分支测试与旧版本证据。
 ---
 
 ## 验证与来源
 
 Mio 的功能与工具链会随着版本变化，因此编写官方文档时，应严格区分**开发分支测试**、**正式发布验收**与**历史基线**，不得将 V2.0 / V2.1 的正式发行验证直接等同于 V2.2.0 的完整验收。
 
-### V2.2.0 开发预览的验证范围
+### V2.2.0 正式发行验证
 
-当前开发基线：`Mio-2.2.0` 分支提交 `cd18c9594f4e93e6cfa414deaf9f3f75d540133c`（`VERSION` 为 `2.2.0`，CLI 字符串为 `mio v2.2.0-dev`）。V2.2.0 尚未发布正式 Release，因此**正式发行包验收（Verified）尚未执行**；各项新能力的源码、六平台原生 CI 与限制详见 [V2.2 版本与验证状态](/docs/v2.2/development) 与仓库 `docs/parity/README.md`。
+[Mio v2.2.0](https://github.com/mio-kobo/mio/releases/tag/v2.2.0) 对应提交 `385f8d89c0571d346a3f052a9434e960f39736e8`。[正式发行验证报告](https://github.com/mio-kobo/mio/releases/download/v2.2.0/release-verification.json) 记录了 macOS ARM64、Linux AMD64 和 Windows AMD64 的发行验证，归档下载与 SHA-256 见[官方下载](/download/2.2.0)。六平台编译和运行能力边界见[V2.2 版本与验证状态](/docs/v2.2/development)。
 
-- **自举 Seed 配置（`scripts/distribution/bootstrap.py`）**：`2.2.0` 使用已登记的 `trusted-native-v21` 不可变原生 Seed（`mio-v2.1.0-darwin-arm64`，SHA-256 `be555a5e51380a0151c3e4b17d57dd79120123ab170dae3103146d32ab5a0c79`），可通过 `bootstrap.py --list` 列出可用配置。Core 与 Full 发行归档面向 `darwin-arm64`、`linux-amd64` 与 `windows-amd64`；候选/PR 流水线中该受信任 Seed 固定记为 `NOT_RUN`，正式稳定包发布需等到 `Mio-2.2.0` 打标并跑通 `distribution-pr.yml` 与 Sigstore attestation。
+- **自举验证**：正式 Release 附带 `trusted-native-v21-report.json`，各平台的原生与发行结果记录在相应的 `*-native-report.json`、`*-verification.json` 中。
 - **Bunko 覆盖检查**：`tests/bunko-matrix/bunko-test-matrix.md` 与 `scripts/ci/bunko_matrix.py` 仅统计原生执行结果；交叉编译产物不计入原生通过。
 
 ### V2.1 的验证范围（历史正式基线）

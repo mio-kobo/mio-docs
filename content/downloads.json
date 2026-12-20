@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "verifiedOn": "2026-11-26",
+  "verifiedOn": "2026-12-20",
   "releases": [
     {
       "version": "1.0.0",
@@ -135,6 +135,86 @@
           "size": 2622035,
           "sha256": "bbb49d86035838760c5f800de3c4a594a539dd357c90f5a076d337a0e86ddd8c",
           "url": "https://github.com/mio-kobo/mio/releases/download/v2.1.2/mio-2.1.2-windows-amd64-core-setup.exe"
+        }
+      ]
+    },
+    {
+      "version": "2.2.0",
+      "docsVersion": "v2.2",
+      "tag": "v2.2.0",
+      "releaseUrl": "https://github.com/mio-kobo/mio/releases/tag/v2.2.0",
+      "assets": [
+        {
+          "name": "mio-2.2.0-darwin-arm64-core.tar.gz",
+          "platform": "macOS",
+          "architecture": "arm64",
+          "size": 1531143,
+          "sha256": "352379aefa60f46e8cb1dba4a28543254343ec3c2bd55b24126be08a84af2676",
+          "url": "https://github.com/mio-kobo/mio/releases/download/v2.2.0/mio-2.2.0-darwin-arm64-core.tar.gz"
+        },
+        {
+          "name": "mio-2.2.0-darwin-arm64-full.tar.gz",
+          "platform": "macOS",
+          "architecture": "arm64",
+          "size": 1739488,
+          "sha256": "ad6efa73932851351ba7267d3af1ab535f59e27b88615bea93db229efa2b62b3",
+          "url": "https://github.com/mio-kobo/mio/releases/download/v2.2.0/mio-2.2.0-darwin-arm64-full.tar.gz"
+        },
+        {
+          "name": "mio-2.2.0-linux-amd64-core.tar.gz",
+          "platform": "Linux",
+          "architecture": "x86_64",
+          "size": 1023940,
+          "sha256": "4f4fbcac0e71cb9f485920f022ad80833032848e0b7f96efd4aae7f99529d72d",
+          "url": "https://github.com/mio-kobo/mio/releases/download/v2.2.0/mio-2.2.0-linux-amd64-core.tar.gz"
+        },
+        {
+          "name": "mio-2.2.0-linux-amd64-full.docker.tar",
+          "platform": "Linux",
+          "architecture": "x86_64",
+          "size": 18150400,
+          "sha256": "6b3027d8e99179a7586d7bcc075a31acefd973269f3265bfae05db14f1a405c6",
+          "url": "https://github.com/mio-kobo/mio/releases/download/v2.2.0/mio-2.2.0-linux-amd64-full.docker.tar"
+        },
+        {
+          "name": "mio-2.2.0-linux-amd64-full.tar.gz",
+          "platform": "Linux",
+          "architecture": "x86_64",
+          "size": 1224909,
+          "sha256": "88c5405e0e2acf2630c29eb35e26ae723503f814c8cedbb47398b219bd81fb21",
+          "url": "https://github.com/mio-kobo/mio/releases/download/v2.2.0/mio-2.2.0-linux-amd64-full.tar.gz"
+        },
+        {
+          "name": "mio-2.2.0-windows-amd64-core-setup.exe",
+          "platform": "Windows",
+          "architecture": "x86_64",
+          "size": 3356383,
+          "sha256": "d7bab0f0086c3a64ebecb48e3b09571609ede56a639756511eed570d94ae7775",
+          "url": "https://github.com/mio-kobo/mio/releases/download/v2.2.0/mio-2.2.0-windows-amd64-core-setup.exe"
+        },
+        {
+          "name": "mio-2.2.0-windows-amd64-core.zip",
+          "platform": "Windows",
+          "architecture": "x86_64",
+          "size": 1111428,
+          "sha256": "816d1ed7aa3b9887880b50d774a485a8430ded7e6b36bf7fbb723be7ff8f2846",
+          "url": "https://github.com/mio-kobo/mio/releases/download/v2.2.0/mio-2.2.0-windows-amd64-core.zip"
+        },
+        {
+          "name": "mio-2.2.0-windows-amd64-full-setup.exe",
+          "platform": "Windows",
+          "architecture": "x86_64",
+          "size": 3481367,
+          "sha256": "3f30e0eedc64346917ce7b943a2a32fce003b1ff23f587edb03c1df486a33168",
+          "url": "https://github.com/mio-kobo/mio/releases/download/v2.2.0/mio-2.2.0-windows-amd64-full-setup.exe"
+        },
+        {
+          "name": "mio-2.2.0-windows-amd64-full.zip",
+          "platform": "Windows",
+          "architecture": "x86_64",
+          "size": 1314116,
+          "sha256": "f3c66e238829865a490b2f36f00aa7fdd3acedcb9b59f32da838ac50dc2360c8",
+          "url": "https://github.com/mio-kobo/mio/releases/download/v2.2.0/mio-2.2.0-windows-amd64-full.zip"
         }
       ]
     }

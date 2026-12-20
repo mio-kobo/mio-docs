@@ -3,9 +3,9 @@ title: V2.2 版本与验证状态
 description: Mio-2.2.0 开发分支的源码基线、状态规范、六平台统一能力矩阵与已知边界。
 ---
 
-## 开发预览基线
+## 正式发行与开发验证
 
-本目录对应 `mio-kobo/mio` 仓库的 `Mio-2.2.0` 分支开发预览（审计基线提交 `cd18c9594f4e93e6cfa414deaf9f3f75d540133c`），**尚未正式发布**，不得视为稳定发行版。站点默认稳定版本仍为 [V2.1（v2.1.2）](/docs/v2.1)。
+[Mio v2.2.0](https://github.com/mio-kobo/mio/releases/tag/v2.2.0) 已正式发布并成为本站默认稳定版。标签源码提交为 `385f8d89c0571d346a3f052a9434e960f39736e8`。Core 与 Full 正式包覆盖 macOS ARM64、Linux AMD64 和 Windows AMD64，参见[下载](/download/2.2.0)及[发布验证报告](https://github.com/mio-kobo/mio/releases/download/v2.2.0/release-verification.json)。
 
 | 方向 | Mio-2.2.0 开发范围 | 源码与设计依据 |
 | --- | --- | --- |
@@ -14,7 +14,7 @@ description: Mio-2.2.0 开发分支的源码基线、状态规范、六平台统
 | 共享库与 C FFI | Linux `--shared`（含 `--linker native`）、Darwin `--kind=dylib`、Windows `--emit=dll`，以及 `kiso/ffi`、`kiso/ffi/linux`、`kiso/ffi/darwin` | `docs/ffi-abi.md`、`docs/darwin-ffi-abi.md` |
 | 格式化与 LSP | `mio fmt`（含导入整理）与 MioCore LSP 重命名、格式化、Organize Imports | `selfhost/cli/main.mio`、`selfhost/lsp/rpc/` |
 
-> **证据边界：** 上述 V2.2.0 能力范围来自 `Mio-2.2.0` 分支源码及对应原生 CI / PR 验证记录；V2.1.0 正式版发布页与发布 CI 仅覆盖 V2.1.0 三平台发行包，不作为 V2.2.0 新增功能的完整验收依据。各模块具体验证详情见 [验证与来源](/docs/v2.2/tooling/verification)。
+> 上表的功能范围来自开发分支源码及原生 CI。各版本的发行验证见[验证与来源](/docs/v2.2/tooling/verification)。
 
 ## 统一状态规范
 
@@ -49,7 +49,7 @@ V2.2 文档对所有新增特性采用统一状态分级，不将“源码存在
 | **共享库生成** | Tested（`--kind=dylib`） | Tested（`--shared`，含 `--linker native`） | Unsupported | Unsupported | Experimental / Tested（`--emit=dll`，仅 `int64` 无状态） | Unsupported |
 | **运行时 FFI（`kiso/ffi*`）** | Tested（`kiso/ffi/darwin`，含变参与聚合布局） | Tested（`kiso/ffi/linux`，glibc 2.34+；不可与线程混用） | Unsupported | Unsupported | Tested（`kiso/ffi` + `mio_native_ffi.dll`） | Unsupported |
 
-> **说明：** V2.2.0 尚未进入正式 Release 流程，因此上表中的原生测试均处于 **Tested**（开发分支原生 CI）状态；**Verified（正式发行包）** 仅适用于已发布的 `v2.1.x` 三平台归档。
+> **说明：** 上表记录开发分支的功能级原生测试。三平台正式归档的验证范围以 [V2.2.0 发布验证报告](https://github.com/mio-kobo/mio/releases/download/v2.2.0/release-verification.json) 为准。
 
 ### M19 分代 GC 与并发 GC 边界 <FeatureBadge status="experimental" since="2.1" />
 
@@ -61,7 +61,7 @@ V2.2 文档对所有新增特性采用统一状态分级，不将“源码存在
 
 ### 工具链与 Playground 边界
 
-本地原生 CLI（`mio`）默认走原生编译与进程启动流程；网页 Playground 使用基于 `v2.1.0` 构建的 Go Web 参考 VM，不包含 V2.2 新增的 `yuzuru`（V06）、`kiso/thread`、`kiso/reactor`、`kiso/net/tcp_async`、`kiso/ffi` 等能力，也不支持文件、进程或套接字操作。涉及 V2.2 新特性的示例均标注 `no-run`，需在本机使用 `Mio-2.2.0` 编译的 CLI 运行。
+本地原生 CLI（`mio`）默认走原生编译与进程启动流程；网页 Playground 使用基于 `v2.1.0` 构建的 Go Web 参考 VM，不包含 V2.2 新增的 `yuzuru`（V06）、`kiso/thread`、`kiso/reactor`、`kiso/net/tcp_async`、`kiso/ffi` 等能力，也不支持文件、进程或套接字操作。涉及 V2.2 新特性的示例均标注 `no-run`，需在本机使用 V2.2.0 原生 CLI 运行。
 
 ### 版本依据（`Mio-2.2.0` 提交 `cd18c9594f4e93e6cfa414deaf9f3f75d540133c`）
 

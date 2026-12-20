@@ -1,9 +1,9 @@
 ---
 title: Core、Full 与发行包
-description: Mio Core/Full 发行包的内容边界、Bunko 查找规则、V2.1 正式归档与 V2.2 自举配置。
+description: Mio V2.2.0 Core、Full 正式发行包、Bunko 查找规则、自举配置及平台范围。
 ---
 
-[Mio v2.1.0](https://github.com/mio-kobo/mio/releases/tag/v2.1.0) 提供 Core 和 Full 归档。三平台原生归档的校验、执行与 Bunko 路径解析见 [正式版 CI](https://github.com/mio-kobo/mio/actions/runs/42384976176)。
+[Mio v2.2.0](https://github.com/mio-kobo/mio/releases/tag/v2.2.0) 提供 macOS ARM64、Linux AMD64 和 Windows AMD64 的 Core 与 Full 安装包。文件及 SHA-256 见[官方下载](/download/2.2.0)，归档与原生验证结果见[正式发布报告](https://github.com/mio-kobo/mio/releases/download/v2.2.0/release-verification.json)。
 
 ## 为什么拆分 Core 与 Full？
 
@@ -25,30 +25,27 @@ description: Mio Core/Full 发行包的内容边界、Bunko 查找规则、V2.1 
 
 | 原生目标 | Core | Full |
 | --- | --- | --- |
-| macOS Apple Silicon / ARM64 | `mio-2.1.0-darwin-arm64-core.tar.gz` | `mio-2.1.0-darwin-arm64-full.tar.gz` |
-| Linux x86-64 / AMD64 | `mio-2.1.0-linux-amd64-core.tar.gz` | `mio-2.1.0-linux-amd64-full.tar.gz` |
-| Windows x86-64 / AMD64 | `mio-2.1.0-windows-amd64-core.zip` | `mio-2.1.0-windows-amd64-full.zip` |
+| macOS Apple Silicon / ARM64 | `mio-2.2.0-darwin-arm64-core.tar.gz` | `mio-2.2.0-darwin-arm64-full.tar.gz` |
+| Linux x86-64 / AMD64 | `mio-2.2.0-linux-amd64-core.tar.gz` | `mio-2.2.0-linux-amd64-full.tar.gz` |
+| Windows x86-64 / AMD64 | `mio-2.2.0-windows-amd64-core.zip` | `mio-2.2.0-windows-amd64-full.zip` |
 
-表中的六个归档都可在 v2.1.0 的发布页下载。Windows 还提供安装程序；归档验证不代表已在所有软件包管理器和系统版本中验收。Intel Mac、Linux ARM64 与 Windows ARM64 不在本次发行归档清单。
+表中的六个归档都可在 v2.2.0 的发布页下载。Windows 还提供安装程序；归档验证不代表已在所有软件包管理器和系统版本中验收。Intel Mac、Linux ARM64 与 Windows ARM64 不在本次发行归档清单。
 
 ## 目录布局
 
-发行包采用编译器与标准库的相对目录布局：
+Full 归档将 Bunko 内嵌在 `bin/mio` 中：
 
 ```text
-mio-2.1.0-linux-amd64-full/
+mio-2.2.0-linux-amd64-full/
 ├── bin/
 │   └── mio
-├── bunko/
-│   └── kiso/
-├── examples/
 ├── README.md
 ├── LICENSE
 ├── manifest.json
 └── provenance.json
 ```
 
-Core 保留编译器、必要的运行文件与发行许可信息，但不带 `bunko/`。上面的目录树对应正式归档；实际文件与摘要以归档内 `manifest.json` 为准。
+Core 的归档布局相似。需要使用标准库时，请为 Core 提供外部 Bunko。实际文件与摘要以归档内 `manifest.json` 为准。
 
 Bunko 的导入路径始终使用 `kiso/...`，例如：
 
@@ -62,7 +59,7 @@ chant(math.gcd(84, 30));
 
 ## Bunko 路径解析
 
-V2.1 CLI 通过共享的 `selfhost/bunkopath` 解析标准库位置，自 `v2.1.1` 起优先级从高到低为：
+Native CLI 通过共享的 `selfhost/bunkopath` 解析标准库位置，自 `v2.1.1` 起优先级从高到低为：
 
 1. 用户显式传入的 `--bunko-root <directory>`（非空且必须包含 `kiso/`，仅适用于接受此参数的命令）。
 2. 环境变量 `MIO_BUNKO`（已设置但为空值或路径无效时直接报错 `E_BUNKO_ROOT`）。
@@ -94,12 +91,12 @@ mio version
 - **Windows AMD64（Chocolatey）**：`choco install mio`（Full）或 `choco install mio-core`（Core）；通过 Shim 调用，项目与配置请保存在包目录之外。
 - **Linux AMD64（APT）**：配置 `https://mio-kobo.github.io/mio-apt` 的签名源与 GPG 公钥后，执行 `sudo apt-get install mio`（或 `mio-core`）。
 
-## V2.2.0 开发预览与自举配置
+## V2.2.0 自举配置
 
-`Mio-2.2.0` 尚未发布正式 Core/Full 归档（当前正式发布包仍为 `v2.1.x`）。在 `Mio-2.2.0` 源码中，`python3 scripts/distribution/bootstrap.py --list --version 2.2.0` 已登记使用 `trusted-native-v21`（不可变原生 Seed `mio-v2.1.0-darwin-arm64`）作为未来 `2.2.0` 稳定发行的自举配置；正式发布仍需在打标后通过 `distribution-pr.yml` 与 Sigstore attestation 验收。
+正式发行的受信任自举结果记录在[发布验证报告](https://github.com/mio-kobo/mio/releases/download/v2.2.0/release-verification.json)及 Release 附带的 `trusted-native-v21-report.json`。
 
 ## 发行验证范围
 
-[正式版 CI](https://github.com/mio-kobo/mio/actions/runs/42384976176) 在 macOS ARM64、Linux AMD64、Windows AMD64 原生环境分别检查归档摘要、内容、Core 与 Full 的编译器哈希、Hello 程序构建和运行、Full 自动查找 Bunko 以及无效路径诊断。三个目标均通过。验证范围和报告入口见 [验证与来源](/docs/v2.2/tooling/verification)。
+[正式版 CI](https://github.com/mio-kobo/mio/actions/runs/50530161044) 在 macOS ARM64、Linux AMD64 和 Windows AMD64 上验证发行包。报告入口与验证范围见[验证与来源](/docs/v2.2/tooling/verification)。
 
 Docker 离线开发环境见 [Docker 开发镜像](/docs/v2.2/tooling/docker)。

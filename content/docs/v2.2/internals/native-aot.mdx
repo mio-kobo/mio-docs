@@ -14,7 +14,7 @@ Mio Native AOT 的能力边界跨越了三个主要版本阶段，切勿将 V2.0
 
 ### B. V2.1 工具链演进（`bootstrap-v2.1.0-seed.1`）
 - **纯 Mio Native CLI**：`selfhost/frontend/` 与 `selfhost/pipeline/` 将词法、语法、类型/所有权分析、Mochi 生成与 Native Lowering 串联，使 `mio build` / `run` / `exec` 默认走原生编译链。
-- **自举链**：在 `Mio-2.2.0`（`cd18c957`）仓库的 CI 与构建配置中，冷启动仍依赖可信二进制种子 **`bootstrap-v2.1.0-seed.1`**（`mio-v2.1.0-darwin-arm64`）；V2.2 尚未生成独立的 2.2.0 发布级固定点归档。
+- **自举链**：开发阶段用可信二进制种子 `bootstrap-v2.1.0-seed.1` 冷启动。V2.2.0 正式发布的自举验证见[发布报告](https://github.com/mio-kobo/mio/releases/download/v2.2.0/release-verification.json)。
 
 ### C. V2.2 当前实现（`Mio-2.2.0` 提交 `cd18c957`）
 V2.2 将 Native Lowering 与容器打包扩展至**六个目标平台**，并在核心后端引入原生共享库链接与两套隔离的 Runtime ABI（`RA-1`）：
