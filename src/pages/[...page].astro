@@ -1,6 +1,7 @@
 ---
 import Document from '../layouts/Document.astro';
 import { patchReleaseMetadata } from '../components/release-2.1.2';
+import { patch221ReleaseMetadata } from '../components/release-2.2.1';
 import { Standalone } from '../components/standalone';
 import { metadata as home } from '@/app/page';
 import { metadata as download } from '@/app/download/page';
@@ -18,6 +19,10 @@ export function getStaticPaths() {
     ...Object.entries(patchReleaseMetadata).map(([key, metadata]) => ({
       params: { page: String(metadata.alternates?.canonical).replace(/^\/|\/$/gu, '') },
       props: { page: key as keyof typeof patchReleaseMetadata, metadata },
+    })),
+    ...Object.entries(patch221ReleaseMetadata).map(([key, metadata]) => ({
+      params: { page: String(metadata.alternates?.canonical).replace(/^\/|\/$/gu, '') },
+      props: { page: key as keyof typeof patch221ReleaseMetadata, metadata },
     })),
   ];
 }
